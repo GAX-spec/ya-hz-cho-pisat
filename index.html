@@ -1,0 +1,2326 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Рубеж Свободы</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Russo+One&display=swap">
+<style>
+/* Layout: one column. HUD header, game board with a science button in its corner, tower shelf, info strip, actions.
+   The research tree lives in a modal opened from the science button. Single dark look: grey concrete and amber. */
+:root {
+  --bg: #131617;
+  --panel: #1d2123;
+  --line: #343b3e;
+  --fg: #e4e6e1;
+  --muted: #9aa3a1;
+  --accent: #d9a441;
+  --accent-ink: #261b05;
+  --danger: #e0674f;
+  --ok: #7ccf8f;
+  --flask: #5fe3be;
+  --zone: #ff9a3c;
+  --display: 'Russo One', 'Arial Black', Impact, sans-serif;
+  --body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.5 var(--body);
+  padding-block: 16px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1000px; margin: 0 auto; display: grid; gap: 12px; }
+header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; }
+h1 {
+  margin: 0; font: 400 clamp(1.6rem, 5vw, 2.3rem)/1 var(--display);
+  letter-spacing: .05em; text-transform: uppercase; text-wrap: balance;
+}
+.sub { margin: 6px 0 0; color: var(--muted); font-size: .85rem; max-width: 56ch; }
+.hud { display: flex; gap: 8px; flex-wrap: wrap; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 14px; min-width: 88px; }
+.stat span { display: block; font-size: .68rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.stat b { display: flex; align-items: center; gap: 6px; font: 400 1.4rem/1.25 var(--display); font-variant-numeric: tabular-nums; }
+.stat.gold b { color: var(--accent); }
+.stat.fl b { color: var(--flask); }
+.stat.low b { color: var(--danger); }
+.stat.full b { color: var(--accent); }
+.fl-ico { width: 1.05em; height: 1.05em; flex: none; }
+.board { position: relative; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #3a3f3f; }
+canvas { display: block; width: 100%; height: auto; touch-action: manipulation; cursor: crosshair; }
+.sci {
+  position: absolute; top: 10px; right: 10px; width: 52px; height: 52px; border-radius: 50%; cursor: pointer;
+  display: grid; place-items: center; background: rgba(19, 22, 23, .88); border: 1px solid var(--line); color: var(--flask);
+}
+.sci:hover { border-color: var(--flask); }
+.sci svg { width: 30px; height: 30px; }
+.badge {
+  position: absolute; top: -5px; right: -5px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px;
+  background: var(--accent); color: var(--accent-ink); font: 600 .78rem/22px var(--body); text-align: center;
+}
+.overlay {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; text-align: center; padding: 20px; background: rgba(14, 16, 17, .84);
+}
+.overlay h2 { margin: 0; font: 400 2.2rem/1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
+.overlay p { margin: 0; color: var(--muted); max-width: 40ch; }
+.towers { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 8px; }
+.tbtn {
+  min-width: 0; display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-content: start; text-align: left; cursor: pointer;
+  background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; font: inherit;
+}
+.tbtn:hover { border-color: var(--muted); }
+.tbtn[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.tbtn.poor { opacity: .6; }
+.tbtn.locked { background: transparent; border-style: dashed; color: var(--muted); }
+.tbtn.locked .tc { color: var(--muted); }
+.tn { min-width: 0; font: 400 .92rem/1.25 var(--display); letter-spacing: .03em; text-transform: uppercase; display: flex; align-items: center; gap: 8px; }
+.tn small { color: var(--muted); font-family: var(--body); letter-spacing: 0; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+.tc { font: 400 .95rem/1.25 var(--display); color: var(--accent); font-variant-numeric: tabular-nums; }
+.td, .tl { grid-column: 1 / -1; font-size: .78rem; color: var(--muted); }
+.tl { color: var(--flask); }
+.info {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; min-height: 76px;
+  display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between;
+}
+.info .txt { flex: 1 1 280px; min-width: 0; }
+.info .txt small { display: block; color: var(--muted); }
+.info .txt .zone { color: var(--zone); }
+.info .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.info .acts .btn { min-height: 40px; padding: 0 14px; font-size: .88rem; }
+.msg { min-height: 1.4em; font-size: .88rem; color: var(--accent); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn {
+  font: 500 .95rem/1 var(--body); min-height: 44px; padding: 0 18px; border-radius: 6px; cursor: pointer;
+  background: var(--panel); color: var(--fg); border: 1px solid var(--line);
+}
+.btn:hover:not(:disabled) { border-color: var(--muted); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.08); border-color: var(--accent); }
+.btn.zone { border-color: var(--zone); color: var(--zone); }
+.btn.zone.on { background: var(--zone); color: #2b1600; }
+.btn.poor { opacity: .6; }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.grow { flex: 1 1 200px; }
+button:focus-visible, canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.keys { color: var(--muted); font-size: .78rem; margin: 0; }
+
+.modal {
+  position: fixed; inset: 0; z-index: 50; background: rgba(8, 10, 11, .82); display: flex; align-items: flex-start; justify-content: center;
+  overflow-y: auto; padding-block: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.panel { width: 100%; max-width: 1500px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.m-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.m-head h2 { margin: 0; font: 400 1.4rem/1.1 var(--display); letter-spacing: .05em; text-transform: uppercase; margin-right: auto; }
+.m-fl { display: flex; align-items: center; gap: 6px; color: var(--flask); font: 400 1.3rem/1 var(--display); }
+.x { width: 44px; height: 44px; border-radius: 6px; cursor: pointer; background: var(--bg); color: var(--fg); border: 1px solid var(--line); display: grid; place-items: center; }
+.x:hover { border-color: var(--muted); }
+.zoom { display: flex; gap: 6px; }
+.x.t { font: 600 1.3rem/1 var(--body); }
+.lead { margin: 6px 0 4px; color: var(--muted); font-size: .85rem; }
+.m-msg { min-height: 1.4em; margin-bottom: 8px; font-size: .88rem; color: var(--accent); }
+.treewrap { position: relative; overflow: auto; max-height: min(74vh, 840px); border: 1px solid var(--line); border-radius: 8px; background: var(--bg); cursor: grab; }
+.treewrap.drag { cursor: grabbing; user-select: none; }
+.sizer { position: relative; }
+.stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.stage > svg { position: absolute; left: 0; top: 0; pointer-events: none; }
+.e { fill: none; stroke: var(--line); stroke-width: 2.5; stroke-linejoin: round; }
+.e.next { stroke: var(--flask); stroke-dasharray: 6 6; opacity: .85; }
+.tx { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.root { background: var(--panel); border: 2px solid var(--accent); border-radius: 10px; color: var(--fg); font: 400 1rem/1.2 var(--display); letter-spacing: .05em; text-transform: uppercase; }
+.root small { font: 400 .72rem/1.3 var(--body); letter-spacing: 0; text-transform: none; color: var(--muted); margin-top: 2px; }
+.hub { background: var(--panel); border: 2px solid; border-radius: 10px; font: 400 1.05rem/1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
+.btitle { background: var(--bg); border: 1px solid; border-radius: 17px; font: 400 .68rem/1 var(--display); letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; }
+.node {
+  position: absolute; display: grid; grid-template-columns: 1fr auto; align-content: start; gap: 3px 8px; text-align: left; cursor: pointer;
+  background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; overflow: hidden;
+}
+.node .nm { font-weight: 600; font-size: .78rem; line-height: 1.2; }
+.node .nc { display: flex; align-items: center; gap: 3px; color: var(--flask); font: 400 .85rem/1.2 var(--display); }
+.node .nd { grid-column: 1 / -1; font-size: .7rem; line-height: 1.3; color: var(--muted); }
+.node.open { border-color: var(--flask); box-shadow: 0 0 0 1px rgba(95, 227, 190, .25); }
+.node.open.poor { border-style: dashed; opacity: .8; box-shadow: none; }
+.node.done { border-color: var(--ok); background: #1b2a22; cursor: default; }
+.node.done .nc { color: var(--ok); font-size: 1rem; }
+.node.locked { opacity: .45; border-style: dashed; }
+
+.home {
+  position: fixed; inset: 0; z-index: 70; overflow-y: auto; display: flex; align-items: center; justify-content: center;
+  padding-block: max(20px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  background:
+    radial-gradient(ellipse at 18% 18%, rgba(95, 227, 190, .13), transparent 55%),
+    radial-gradient(ellipse at 85% 82%, rgba(217, 164, 65, .15), transparent 55%),
+    linear-gradient(180deg, #0e1112, #181c1e);
+}
+.home::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(rgba(255, 255, 255, .03) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, .03) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home::after {
+    content: ''; position: absolute; left: 50%; top: 50%; width: 70vmin; height: 70vmin; margin: -35vmin 0 0 -35vmin; pointer-events: none;
+    background: radial-gradient(circle, rgba(95, 227, 190, .12), rgba(255, 170, 60, .05) 45%, transparent 70%);
+    animation: anomaly 7s ease-in-out infinite;
+  }
+  @keyframes anomaly { 0%, 100% { opacity: .35; transform: scale(.9); } 50% { opacity: 1; transform: scale(1.08); } }
+}
+.hp { position: relative; z-index: 1; width: 100%; max-width: 440px; display: grid; gap: 12px; }
+.hp.wide { max-width: 640px; }
+.brand { text-align: center; margin-bottom: 10px; }
+.logo { margin: 0; font: 400 clamp(2rem, 9vw, 3.2rem)/1.05 var(--display); letter-spacing: .05em; text-transform: uppercase; text-wrap: balance; }
+.tag { margin: 10px 0 0; color: var(--muted); font-size: .95rem; }
+.hbtn {
+  min-height: 54px; width: 100%; padding: 0 18px; border-radius: 8px; cursor: pointer;
+  background: rgba(29, 33, 35, .92); color: var(--fg); border: 1px solid var(--line);
+  font: 400 1.05rem/1 var(--display); letter-spacing: .08em; text-transform: uppercase;
+}
+.hbtn:hover { border-color: var(--accent); color: var(--accent); }
+.hbtn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.hbtn.primary:hover { filter: brightness(1.08); color: var(--accent-ink); }
+.hp-title { margin: 0; text-align: center; font: 400 1.7rem/1.1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
+.hp-note { margin: 0; color: var(--muted); font-size: .85rem; text-align: center; }
+.hp-note.big { font-size: 1rem; color: var(--fg); }
+.hp-msg { margin: 0; min-height: 1.4em; text-align: center; color: var(--accent); font-size: .88rem; }
+.sv-list { display: grid; gap: 8px; }
+.sv-row {
+  display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between;
+  background: rgba(29, 33, 35, .92); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+}
+.sv-info { flex: 1 1 220px; min-width: 0; }
+.sv-info strong { display: block; font: 400 .95rem/1.2 var(--display); letter-spacing: .05em; text-transform: uppercase; }
+.sv-info small { display: block; color: var(--muted); font-size: .8rem; }
+.sv-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.sv-acts .btn { min-height: 38px; padding: 0 12px; font-size: .85rem; }
+.plaque {
+  text-align: center; padding: 26px 18px; border-radius: 10px; border: 2px solid var(--accent);
+  background: linear-gradient(180deg, rgba(217, 164, 65, .14), rgba(217, 164, 65, .04));
+  box-shadow: 0 0 0 4px rgba(217, 164, 65, .12), inset 0 0 30px rgba(217, 164, 65, .08);
+}
+.plaque .stars { color: var(--accent); letter-spacing: .4em; font-size: .9rem; }
+.plaque .rank { margin: 14px 0 6px; font-size: 1rem; line-height: 1.5; color: var(--fg); text-wrap: balance; }
+.plaque .name { margin: 0 0 14px; font: 400 clamp(2.2rem, 10vw, 3.4rem)/1.1 var(--display); letter-spacing: .08em; color: var(--accent); }
+.lvl { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px; text-align: left; cursor: pointer; color: var(--fg);
+  background: rgba(29, 33, 35, .92); border: 1px solid var(--line); border-radius: 8px; }
+.lvl:hover:not(:disabled) { border-color: var(--accent); }
+.lvl:disabled { opacity: .5; cursor: not-allowed; }
+.lvl-n { flex: none; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--accent); color: var(--accent); font: 400 1.5rem/1 var(--display); }
+.lvl-t { min-width: 0; display: grid; gap: 4px; }
+.lvl-t strong { font: 400 1.05rem/1.2 var(--display); letter-spacing: .05em; text-transform: uppercase; }
+.lvl-t small { color: var(--muted); font-size: .85rem; }
+.corner {
+  position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  color: var(--muted); font-size: .8rem; opacity: .8;
+}
+.dlg {
+  position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 40;
+  width: min(640px, calc(100% - 32px)); padding: 10px 14px; border-radius: 8px; pointer-events: none;
+  background: #12301f; border: 1px solid #2f7a4a; color: #cdf3d8; font-size: .95rem; line-height: 1.45;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .5);
+}
+.dlg b { display: block; margin-bottom: 2px; color: #7fd89b; font: 400 .72rem/1.2 var(--display); letter-spacing: .12em; text-transform: uppercase; }
+@media (prefers-reduced-motion: no-preference) { .dlg:not([hidden]) { animation: dlgin .25s ease-out; } @keyframes dlgin { from { opacity: 0; transform: translate(-50%, 8px); } } }
+.home { background: #0e1112; }
+.home::before, .home::after { display: none !important; }
+#home-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: brightness(.62) saturate(.9); transition: opacity .25s; }
+@media (prefers-reduced-motion: reduce) { #home-bg { transition: none; } }
+.home .hp { padding: 20px; border-radius: 12px; background: rgba(14, 16, 17, .8); border: 1px solid var(--line); box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
+.logo { text-shadow: 0 2px 12px rgba(0, 0, 0, .7); }
+.hbtn.small { min-height: 42px; font-size: .85rem; flex: 1 1 auto; }
+.snd { display: flex; gap: 10px; align-items: center; }
+.snd input[type=range] { flex: 1 1 120px; min-width: 0; accent-color: var(--accent); }
+.brief-text { margin: 0; white-space: pre-line; line-height: 1.6; font-size: 1rem; color: var(--fg); }
+.chron { max-height: min(58vh, 480px); overflow-y: auto; padding-right: 8px; line-height: 1.55; font-size: .92rem; }
+.chron h3 { margin: 14px 0 4px; font: 400 .95rem/1.2 var(--display); letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+.chron h3:first-child { margin-top: 0; }
+.chron p { margin: 0; color: var(--fg); }
+#ov-text { white-space: pre-line; }
+</style>
+<style>:root{color-scheme:dark;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}body{margin:0;background:var(--bg);color:var(--fg)}img{max-width:100%}[hidden]{display:none!important}</style>
+</head>
+<body>
+
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Оборона перевала</h1>
+      <p class="sub">Монолит идёт на ваш блокпост. Стройте военную технику, задавайте ей зоны обстрела и изучайте технологии в лаборатории. Тёмные клетки с мерцанием — аномалии, там строить нельзя.</p>
+    </div>
+    <div class="hud">
+      <div class="stat" id="st-lives"><span>Жизни</span><b id="v-lives">20</b></div>
+      <div class="stat gold"><span>Золото</span><b id="v-gold">150</b></div>
+      <div class="stat fl"><span>Колбочки</span><b><svg class="fl-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.7 14.5h8.6l1.9 4a1 1 0 0 1-.9 1.5H6.7a1 1 0 0 1-.9-1.5z" fill="currentColor"/><path d="M9 3h6M10 3v6L5.2 18.2A2 2 0 0 0 7 21h10a2 2 0 0 0 1.8-2.8L14 9V3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><i id="v-flask" style="font-style:normal">0</i></b></div>
+      <div class="stat" id="st-towers"><span>Башни</span><b id="v-towers">0 / 6</b></div>
+      <div class="stat"><span>Волна</span><b id="v-wave">0 / 25</b></div>
+    </div>
+  </header>
+
+  <div class="board">
+    <canvas id="game" tabindex="0" aria-label="Игровое поле"></canvas>
+    <button class="sci" id="sci" type="button" aria-label="Лаборатория (древо изучения)" title="Лаборатория (T)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><ellipse cx="12" cy="12" rx="10" ry="4"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(120 12 12)"/><circle cx="12" cy="12" r="1.9" fill="currentColor"/></svg>
+      <span class="badge" id="sci-badge" hidden>0</span>
+    </button>
+    <div class="overlay" id="overlay" hidden>
+      <h2 id="ov-title"></h2>
+      <p id="ov-text"></p>
+      <div class="row" style="justify-content:center"><button class="btn primary" id="restart" type="button">Играть снова</button><button class="btn" id="ov-menu" type="button">В меню</button></div>
+    </div>
+  </div>
+
+  <div class="towers" id="towers" role="group" aria-label="Техника"></div>
+
+  <div class="info" id="info" aria-live="polite"></div>
+  <div class="msg" id="msg" aria-live="polite"></div>
+
+  <div class="row">
+    <button class="btn primary grow" id="start" type="button">Запустить волну 1</button>
+    <button class="btn" id="pause" type="button">Пауза</button>
+    <button class="btn" id="speed" type="button">Скорость ×1</button>
+    <button class="btn" id="auto" type="button" aria-pressed="true">Авто: вкл</button>
+    <button class="btn" id="snd" type="button" aria-pressed="true">Звук: вкл</button>
+    <button class="btn" id="menu-btn" type="button">Меню</button>
+  </div>
+  <p class="keys">Клавиши: 1–8 — выбрать башню, T — лаборатория, Esc — отмена или меню, Пробел — запустить волну.</p>
+</div>
+
+<div class="dlg" id="dlg" role="status" aria-live="polite" hidden><b>Рация</b><span id="dlg-t"></span></div>
+
+<div class="home" id="home">
+  <canvas id="home-bg" width="960" height="640" aria-hidden="true"></canvas>
+  <section class="hp" id="hp-main" aria-label="Главное меню">
+    <div class="brand">
+      <h1 class="logo">Рубеж Свободы</h1>
+      <p class="tag">Зона, 2017. Выжигатель Мозгов отключён, и все идут к станции. Ты держишь Армейские Склады.</p>
+    </div>
+    <button class="hbtn primary" id="h-continue" type="button" hidden>Продолжить</button>
+    <button class="hbtn" id="h-play" type="button">Играть</button>
+    <button class="hbtn" id="h-saves" type="button">Сохранения</button>
+    <button class="hbtn" id="h-chron" type="button">Хроника</button>
+    <button class="hbtn" id="h-authors" type="button">Авторы</button>
+    <div class="snd"><button class="hbtn small" id="h-snd" type="button" aria-pressed="true">Звук: вкл</button><input id="h-vol" type="range" min="0" max="100" step="5" aria-label="Громкость"></div>
+    <button class="hbtn" id="h-exit" type="button">Выйти</button>
+  </section>
+
+  <section class="hp wide" id="hp-saves" aria-label="Сохранения" hidden>
+    <h2 class="hp-title">Сохранения</h2>
+    <p class="hp-note" id="sv-hint"></p>
+    <div class="sv-list" id="sv-list"></div>
+    <p class="hp-note" id="sv-where"></p>
+    <p class="hp-msg" id="sv-msg" aria-live="polite"></p>
+    <button class="hbtn" type="button" data-back>Назад</button>
+  </section>
+
+  <section class="hp" id="hp-authors" aria-label="Авторы" hidden>
+    <h2 class="hp-title">Авторы</h2>
+    <div class="plaque">
+      <div class="stars" aria-hidden="true">★ ★ ★ ★ ★</div>
+      <p class="rank">Генералиссимус-Маршал, верховный предводитель, умнейших из умнейших:</p>
+      <p class="name">Cloade</p>
+      <div class="stars" aria-hidden="true">★ ★ ★ ★ ★</div>
+    </div>
+    <button class="hbtn" type="button" data-back>Назад</button>
+    <div class="corner">И Erich :)</div>
+  </section>
+
+  <section class="hp" id="hp-brief" aria-label="Брифинг" hidden>
+    <h2 class="hp-title" id="brief-title"></h2>
+    <p class="hp-note" id="brief-sub"></p>
+    <p class="brief-text" id="brief-text"></p>
+    <button class="hbtn primary" id="brief-go" type="button">Начать</button>
+    <button class="hbtn" id="brief-back" type="button">Назад</button>
+  </section>
+
+  <section class="hp wide" id="hp-chron" aria-label="Хроника" hidden>
+    <h2 class="hp-title">Хроника</h2>
+    <div class="chron" tabindex="0">
+      <h3>Зона, 2017 год</h3>
+      <p>Выжигатель Мозгов отключён: военные подорвали антенны на Радаре с помощью новых систем ракетного огня. Путь к Припяти, а через неё к ЧАЭС, открыт. Началась новая война группировок.</p>
+      <h3>Военные (ВСУ, СОП)</h3>
+      <p>Идут к станции. Операция «Север», а рядом с ней операция «Полюс» — захват Припяти. На пути они убивают всех, кроме двух групп: «Долга» и «Учёных».</p>
+      <h3>Монолит</h3>
+      <p>Фанатики не боятся и не думают. Они слышат «голос» Монолита и называют его отцом. Толпы бросают в бой, а элиту, «Адскую Инквизицию», держат в Припяти, чтобы закрыть путь к станции. Оружие у них советское и украденное у армии. С Армейскими Складами у Монолита прямой фронт: от Складов идёт дорога к Радару, и на ней стоит Барьер, оборонный рубеж Свободы.</p>
+      <h3>Свобода</h3>
+      <p>Это мы. После прошлой войны людей осталось мало, поэтому Свобода делает ставку на автоматику и турели. Дом Свободы — Армейские Склады. Лаборатория Складов: техники Свободы, которые собирают технологии из артефактов.</p>
+      <h3>Долг</h3>
+      <p>Основан бывшими военными и на этой войне стоит с армией. Фронт между заводом «Росток» и Складами был и раньше. Долг начал войну со Свободой, был отброшен к заводу, собрал силы и ударил снова.</p>
+      <h3>Учёные</h3>
+      <p>Отдельная группировка. Союзник военных.</p>
+      <h3>Одиночки и бандиты</h3>
+      <p>Одиночки рвутся к станции, подогретые легендами о «Клондайке артефактов». Бандиты грабят и мародёрят, но дальше Свалки и Тёмной Долины не суются.</p>
+    </div>
+    <button class="hbtn" type="button" data-back>Назад</button>
+  </section>
+
+  <section class="hp" id="hp-levels" aria-label="Выбор уровня" hidden>
+    <h2 class="hp-title">Выбор уровня</h2>
+    <button class="lvl" id="lv-1" type="button">
+      <span class="lvl-n">1</span>
+      <span class="lvl-t"><strong>Оборона Армейских складов</strong><small id="lv1-note">Дорога от Радара, аномальные зоны. 25 волн.</small></span>
+    </button>
+    <button class="lvl" id="lv-2" type="button" disabled>
+      <span class="lvl-n">2</span>
+      <span class="lvl-t"><strong id="lv2-title">Уровень закрыт</strong><small id="lv2-note">Откроется после прохождения уровня 1.</small></span>
+    </button>
+    <button class="hbtn" type="button" data-back>Назад</button>
+  </section>
+
+  <section class="hp" id="hp-bye" aria-label="Выход" hidden>
+    <h2 class="hp-title">Выход</h2>
+    <p class="hp-note big">Спасибо за игру, сталкер. Закройте вкладку, чтобы выйти: страница сама её закрыть не может.</p>
+    <p class="hp-note">Автосохранение делается после каждой волны. Загрузить партию можно в разделе «Сохранения».</p>
+    <button class="hbtn primary" type="button" data-back>Вернуться в меню</button>
+  </section>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="m-title">
+    <div class="m-head">
+      <h2 id="m-title">Лаборатория</h2>
+      <div class="m-fl" title="Колбочки"><svg class="fl-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.7 14.5h8.6l1.9 4a1 1 0 0 1-.9 1.5H6.7a1 1 0 0 1-.9-1.5z" fill="currentColor"/><path d="M9 3h6M10 3v6L5.2 18.2A2 2 0 0 0 7 21h10a2 2 0 0 0 1.8-2.8L14 9V3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="m-flask">0</span></div>
+      <div class="zoom" role="group" aria-label="Масштаб древа">
+        <button class="x t" id="z-out" type="button" aria-label="Уменьшить">−</button>
+        <button class="x t" id="z-fit" type="button" aria-label="Вписать по ширине" title="Вписать по ширине">▢</button>
+        <button class="x t" id="z-in" type="button" aria-label="Увеличить">+</button>
+      </div>
+      <button class="x" id="m-close" type="button" aria-label="Закрыть"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+    </div>
+    <p class="lead">Пока лаборатория открыта, игра стоит на паузе. Тяните древо мышью или пальцем, чтобы прокручивать. Каждая ветка открывается по порядку сверху вниз.</p>
+    <div class="m-msg" id="m-msg" aria-live="polite"></div>
+    <div class="treewrap" id="treewrap"><div class="sizer" id="sizer"><div class="stage" id="stage"><svg id="edges" aria-hidden="true"></svg></div></div></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const COLS = 24, ROWS = 16, T = 40, W = COLS * T, H = ROWS * T, AIR_DIV = 2.5;
+  const $ = id => document.getElementById(id);
+  const cv = $('game'), mainCtx = cv.getContext('2d');
+  let ctx = mainCtx, inDemo = false;
+  cv.width = W; cv.height = H;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const rand = (a, b) => a + Math.random() * (b - a);
+
+  const FLASK = '<svg class="fl-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.7 14.5h8.6l1.9 4a1 1 0 0 1-.9 1.5H6.7a1 1 0 0 1-.9-1.5z" fill="currentColor"/><path d="M9 3h6M10 3v6L5.2 18.2A2 2 0 0 0 7 21h10a2 2 0 0 0 1.8-2.8L14 9V3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const FL_LIQ = new Path2D('M7.7 14.5h8.6l1.9 4a1 1 0 0 1-.9 1.5H6.7a1 1 0 0 1-.9-1.5z');
+  const FL_GLASS = new Path2D('M9 3h6M10 3v6L5.2 18.2A2 2 0 0 0 7 21h10a2 2 0 0 0 1.8-2.8L14 9V3');
+
+  /* ---------- Карта ---------- */
+  // Уровни. routes: ломаные центральной линии дороги (клетки); g — вход, b — база (индексы в gates/bases, это строки карты).
+  const LEVELS = {
+    1: {
+      id: 1, title: 'Оборона Армейских складов', place: 'Армейские Склады · дорога от Радара', faction: 'monolith', theme: 'field', seed: 20240, maxWave: 25, lives: 20, gold: 150,
+      gates: [2], bases: [2],
+      routes: [{ g: 0, b: 0, nodes: [[-1,2],[4,2],[4,13],[10,13],[10,5],[16,5],[16,13],[21,13],[21,2],[24,2]] }],
+      anom: [[7,7],[8,7],[7,8],[8,8],[8,9],[12,10],[13,9],[14,9],[13,10],[14,10],[13,1],[14,1],[15,1],[14,2],[18,8],[19,8],[18,9],
+             [0,8],[1,8],[0,9],[1,9],[1,10],[1,13],[2,13],[2,14],[13,14],[14,14],[14,15],[7,0],[8,0],[7,1],[23,8],[23,9],[19,2],[19,3]],
+      sub: 'Монолит идёт от Радара на Армейские Склады. Строй военную технику, задавай ей зоны обстрела и изучай технологии. Тёмные клетки с мерцанием — аномалии, там строить нельзя.',
+      brief: 'Радар молчит. Антенны подорваны, Выжигателя больше нет, военные идут к станции.\nА Монолит идёт к нам: по дороге от Радара, через наш Барьер.\nЛюдей у Свободы мало, зато есть турели, техника и лаборатория. Ты командуешь обороной. Построй линию огня, поставь зоны обстрела и не дай им дойти до Складов.',
+      epilogue: 'Монолит откатился от Барьера. Но его фанатики не считают потери: они вернутся, а Долг уже подтягивает силы с запада.',
+      win: ['Склады удержаны', 'Ты отбил все волны. Осталось жизней: '], lose: ['Склады пали', 'Ты продержался до волны ']
+    },
+    2: {
+      id: 2, title: 'Подступы к «Ростку»', place: 'Окрестности завода «Росток»', faction: 'dolg', theme: 'factory', seed: 777, maxWave: 30, lives: 25, gold: 200,
+      gates: [1, 14], bases: [1, 14],
+      routes: [
+        { g: 0, b: 0, nodes: [[-1,1],[7,1],[7,8],[16,8],[16,1],[24,1]] },
+        { g: 0, b: 1, nodes: [[-1,1],[7,1],[7,8],[16,8],[16,14],[24,14]] },
+        { g: 1, b: 0, nodes: [[-1,14],[7,14],[7,8],[16,8],[16,1],[24,1]] },
+        { g: 1, b: 1, nodes: [[-1,14],[7,14],[7,8],[16,8],[16,14],[24,14]] }
+      ],
+      anom: [[3,5],[4,5],[3,6],[11,4],[12,4],[12,5],[20,5],[21,5],[21,6],[3,10],[4,10],[4,11],[11,11],[12,11],[11,12],[20,10],[21,10],[20,11],[10,0],[11,0],[22,0],[1,15]],
+      sub: '«Долг» наступает на две базы с двух входов. Здоровье у баз общее, защищать нужно обе. Строй технику, задавай зоны обстрела и изучай технологии. Тёмные клетки — аномалии, там строить нельзя.',
+      brief: 'Долг собрал силы. Он отброшен до завода, но не разбит: контратакует с двух сторон сразу.\nЗа ним армия, снабжение у него есть. А у нас обескровленный гарнизон и две точки, которые нельзя отдать.\nУ баз общий запас прочности: любой прорыв ослабляет обе. Держи обе.',
+      epilogue: 'Долг отброшен. Пока военные идут к станции, Свобода держит позиции у завода. Что будет дальше, решит Припять.',
+      win: ['Рубеж удержан', 'Обе базы устояли. Осталось жизней: '], lose: ['Рубеж прорван', 'Ты продержался до волны ']
+    }
+  };
+  let LV = LEVELS[1], MAX_WAVE = 25, centers = [], pathCells = new Set(), anomCells = new Set(), anomList = [];
+  function centerOf(nodes) {
+    const out = [];
+    for (let i = 0; i < nodes.length - 1; i++) {
+      let [c, r] = nodes[i];
+      const [c2, r2] = nodes[i + 1], dc = Math.sign(c2 - c), dr = Math.sign(r2 - r);
+      if (i > 0) { c += dc; r += dr; }
+      for (;;) { out.push([c, r]); if (c === c2 && r === r2) break; c += dc; r += dr; }
+    }
+    return out;
+  }
+  // Дорога шире: по одной клетке в каждую сторону. Аномальные зоны: строить нельзя.
+  function loadMap(lv) {
+    LV = lv; MAX_WAVE = lv.maxWave;
+    centers = lv.routes.map(r => centerOf(r.nodes));
+    pathCells = new Set();
+    for (const cen of centers) for (const [c, r] of cen) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const cc = c + a, rr = r + b;
+      if (cc >= 0 && cc < COLS && rr >= 0 && rr < ROWS) pathCells.add(rr * COLS + cc);
+    }
+    anomCells = new Set();
+    for (const [c, r] of lv.anom) if (!pathCells.has(r * COLS + c)) anomCells.add(r * COLS + c);
+    anomList = [...anomCells];
+  }
+  loadMap(LEVELS[1]);
+
+  // Маршрут наземного врага: случайное блуждание по ширине дороги.
+  function makeRoute(ri) {
+    const cen = centers[ri], lim = .9 * T, idx = [], route = [];
+    for (let k = 0; k < cen.length; k += 2) idx.push(k);
+    if (idx[idx.length - 1] !== cen.length - 1) idx.push(cen.length - 1);
+    let ox = rand(-lim, lim), oy = rand(-lim, lim);
+    for (const k of idx) {
+      ox = clamp(ox + rand(-.7, .7) * T, -lim, lim);
+      oy = clamp(oy + rand(-.7, .7) * T, -lim, lim);
+      route.push({ x: (cen[k][0] + .5) * T + ox, y: (cen[k][1] + .5) * T + oy });
+    }
+    route.base = LV.routes[ri].b;
+    return route;
+  }
+  // Вход выбирается с перекосом (его меняют от волны к волне), база случайно и независимо.
+  function pickRoute() {
+    const rs = LV.routes;
+    if (rs.length === 1) return 0;
+    const g = Math.random() < S.gBias ? 0 : 1, b = Math.random() < .5 ? 0 : 1;
+    return rs.findIndex(r => r.g === g && r.b === b);
+  }
+  // Вертолёт летит напрямую к случайной базе, над аномалиями и дорогой.
+  function makeAirRoute() {
+    const bi = Math.floor(Math.random() * LV.bases.length), by = (LV.bases[bi] + .5) * T;
+    const route = [{ x: -40, y: rand(50, H - 50) }, { x: W + 40, y: by + rand(-50, 50) }];
+    route.base = bi;
+    return route;
+  }
+
+  /* ---------- Данные ---------- */
+  const DEFS = {
+    arrow:  { name: 'Пулемёт',  cost: 50,  range: 130, dmg: 12, rate: .45, speed: 560, color: '#d8b84a', desc: 'Быстрый огонь, малый урон.' },
+    cannon: { name: 'Миномёт',  cost: 100, range: 115, dmg: 42, rate: 1.5, speed: 330, splash: 48, color: '#e0803a', desc: 'Медленный, бьёт по площади.' },
+    frost:  { name: 'Артефактная пушка', cost: 75, range: 110, dmg: 5, rate: .8, speed: 380, slow: .5, slowT: 1.6, color: '#5ec8ff', desc: 'Замедляет цели. Выбирает ещё не замедленных.' },
+    toxic:  { name: 'Химическая', cost: 90, range: 115, dmg: 4, rate: 1, speed: 360, poison: 9, poisonT: 4, color: '#8bd450', desc: 'Яд 4 с, броню игнорирует. Выбирает ещё не отравленных.' },
+    aa:     { name: 'Зенитка',  cost: 120, range: 175, dmg: 34, rate: .7, speed: 640, airOnly: true, color: '#9aa8ff', desc: 'Только по воздуху, зато полный урон.' },
+    sniper: { name: 'Снайперская', cost: 110, range: 310, dmg: 110, rate: 2.8, speed: 1400, sniper: true, color: '#d6c8a2', desc: 'Огромная дальность и урон, редкие выстрелы. Бьёт самых крепких.' },
+    flame:  { name: 'Огнемётная', cost: 130, range: 95, dmg: 5, rate: .55, speed: 420, burn: 14, burnT: 3.5, color: '#ff7a2e', desc: 'Горение 3,5 с, броню игнорирует, складывается с ядом. Малая дальность.' },
+    zrk:    { name: 'ЗРК', cost: 230, range: 205, dmg: 78, rate: 1.7, speed: 420, splash: 40, hitAir: true, size: 2, color: '#c8d36b', desc: 'Ракеты по земле и воздуху без штрафов. Занимает 2×2 клетки.' }
+  };
+  const ENEMY = {
+    scout:  { name: 'Послушник',     hp: 32,   speed: 84, reward: 4,  flask: 1,  r: 9,  leak: 1, armor: 0 },
+    grunt:  { name: 'Монолитовец',   hp: 75,   speed: 56, reward: 6,  flask: 1,  r: 12, leak: 1, armor: 1 },
+    tank:   { name: 'Страж',         hp: 260,  speed: 38, reward: 14, flask: 2,  r: 15, leak: 2, armor: 5 },
+    boss:   { name: 'Проповедник',     hp: 1300, speed: 30, reward: 90, flask: 12, r: 20, leak: 5, armor: 10 },
+    heli:   { name: 'Вертолёт',      hp: 220,  speed: 66, reward: 12, flask: 2,  r: 20, leak: 2, armor: 3, air: true },
+    priest: { name: 'Жрец Монолита', hp: 150,  speed: 50, reward: 10, flask: 2,  r: 11, leak: 1, armor: 0 }
+  };
+  const ZSIZES = [45, 75, 110], ZNAMES = ['малая', 'средняя', 'большая'];
+
+  // Древо изучения. Каждая подветка идёт цепочкой: следующий узел открывается после предыдущего.
+  // Идентификаторы открытия башен совпадают с ключами DEFS.
+  const TREE = [
+    { id: 'eco', title: 'Экономика', color: '#d9a441', branches: [
+      { title: 'Наука', color: '#5fe3be', nodes: [
+        { id: 'lab1', name: 'Полевая лаборатория', cost: 20, desc: 'Колбочек за врагов +25%.' },
+        { id: 'lab2', name: 'Центрифуга', cost: 40, desc: 'Колбочек ещё +35%.' },
+        { id: 'lab3', name: 'Анализ артефактов', cost: 70, desc: 'Боссы, вертолёты и жрецы дают колбочек ×2.' },
+        { id: 'lab4', name: 'Архив Х-18', cost: 110, desc: 'Колбочек ещё +50%.' },
+        { id: 'lab5', name: 'Квантовый резонанс', cost: 170, desc: 'Колбочек ещё +75%.' }
+      ] },
+      { title: 'Деньги', color: '#d9a441', nodes: [
+        { id: 'loot1', name: 'Мародёрство', cost: 15, desc: 'Золото за убитых +15%.' },
+        { id: 'trade', name: 'Контракт с торговцем', cost: 30, desc: 'Бонус золота за волну ×2.' },
+        { id: 'dismantle', name: 'Демонтаж', cost: 50, desc: 'Продажа башен возвращает 85%.' },
+        { id: 'loot2', name: 'Трофейные группы', cost: 90, desc: 'Золото за убитых ещё +20%.' },
+        { id: 'bank', name: 'Тайный вклад', cost: 140, desc: 'После волны +4% от золота (до 60).' }
+      ] },
+      { title: 'Логистика', color: '#a6b4ba', nodes: [
+        { id: 'log1', name: 'Склад на блокпосте', cost: 25, desc: 'Лимит башен +2.' },
+        { id: 'log2', name: 'Вторая линия', cost: 45, desc: 'Лимит башен +2.' },
+        { id: 'log3', name: 'Инженерный взвод', cost: 75, desc: 'Лимит башен +2.' },
+        { id: 'log4', name: 'Бункерная сеть', cost: 120, desc: 'Лимит башен +2.' },
+        { id: 'log5', name: 'Командный центр', cost: 180, desc: 'Лимит башен +3.' }
+      ] },
+      { title: 'Инженерия', color: '#c98f5f', nodes: [
+        { id: 'eng1', name: 'Бетонные плиты', cost: 30, desc: 'Блокпост крепче: +5 жизней.' },
+        { id: 'eng2', name: 'Запчасти оптом', cost: 50, desc: 'Улучшения башен дешевле на 15%.' },
+        { id: 'eng3', name: 'Модернизация I', cost: 100, desc: 'Башни можно улучшать до 4 уровня.' },
+        { id: 'eng4', name: 'Мастерская', cost: 130, desc: 'Улучшения дешевле ещё на 15%.' },
+        { id: 'eng5', name: 'Модернизация II', cost: 200, desc: 'Башни можно улучшать до 5 уровня.' }
+      ] }
+    ] },
+    { id: 'war', title: 'Боевая', color: '#e0674f', branches: [
+      { title: 'Пулемёт', color: DEFS.arrow.color, nodes: [
+        { id: 'mg1', name: 'Бронебойные патроны', cost: 15, desc: 'Урон Пулемёта +25%.' },
+        { id: 'mg2', name: 'Охлаждение ствола', cost: 30, desc: 'Пулемёт стреляет на 20% чаще.' },
+        { id: 'mg3', name: 'Оптический прицел', cost: 50, desc: 'Дальность Пулемёта +15%.' },
+        { id: 'mg4', name: 'Трассеры', cost: 85, desc: 'Урон Пулемёта ещё +25%.' },
+        { id: 'mg5', name: 'Ленточное питание', cost: 130, desc: 'Пулемёт чаще ещё на 20%.' },
+        { id: 'mg6', name: 'Карбидный сердечник', cost: 190, desc: 'Пулемёт игнорирует броню.' }
+      ] },
+      { title: 'Миномёт', color: DEFS.cannon.color, nodes: [
+        { id: 'cannon', name: 'Открыть Миномёт', cost: 15, desc: 'Урон по площади.' },
+        { id: 'powder', name: 'Усиленный заряд', cost: 30, desc: 'Радиус взрыва +25%.' },
+        { id: 'frag', name: 'Осколочные мины', cost: 45, desc: 'Урон Миномёта +25%.' },
+        { id: 'ballistic', name: 'Баллистика', cost: 70, desc: 'Дальность Миномёта +15%.' },
+        { id: 'thermo', name: 'Термобарические мины', cost: 110, desc: 'Урон Миномёта ещё +40%.' },
+        { id: 'storm', name: 'Огненный шторм', cost: 170, desc: 'Взрыв шире на 30%, огонь чаще на 15%.' }
+      ] },
+      { title: 'Артефактная пушка', color: DEFS.frost.color, nodes: [
+        { id: 'frost', name: 'Открыть Артефактную пушку', cost: 25, desc: 'Замедляет врагов.' },
+        { id: 'deep', name: 'Глубокая заморозка', cost: 30, desc: 'Замедление сильнее.' },
+        { id: 'core', name: 'Ядро-резонатор', cost: 45, desc: 'Замедление держится на 50% дольше.' },
+        { id: 'cryo', name: 'Крио-контур', cost: 75, desc: 'Стреляет на 20% чаще.' },
+        { id: 'epicenter', name: 'Эпицентр холода', cost: 100, desc: 'Замедляет всех в радиусе 45 от цели.' },
+        { id: 'zero', name: 'Абсолютный ноль', cost: 160, desc: 'Ещё сильнее замедляет, урон ×3.' }
+      ] },
+      { title: 'Химическая', color: DEFS.toxic.color, nodes: [
+        { id: 'toxic', name: 'Открыть Химическую', cost: 40, desc: 'Яд действует со временем и игнорирует броню.' },
+        { id: 'acid', name: 'Едкая кислота', cost: 60, desc: 'Урон яда +40%.' },
+        { id: 'fog', name: 'Токсичный туман', cost: 85, desc: 'Яд действует на 2 с дольше.' },
+        { id: 'contagion', name: 'Заражение', cost: 120, desc: 'Погибший отравленный враг заражает соседей.' },
+        { id: 'neuro', name: 'Нейротоксин', cost: 150, desc: 'Урон яда ещё +50%.' },
+        { id: 'cloud', name: 'Ядовитое облако', cost: 200, desc: 'Отравляет всех в радиусе 40 от цели.' }
+      ] },
+      { title: 'Зенитка', color: DEFS.aa.color, nodes: [
+        { id: 'aa', name: 'Открыть Зенитку', cost: 25, desc: 'Только по воздуху, в полную силу.' },
+        { id: 'rocket', name: 'Наводящиеся ракеты', cost: 40, desc: 'Урон Зенитки +30%.' },
+        { id: 'radar', name: 'РЛС', cost: 60, desc: 'Дальность Зенитки +15%.' },
+        { id: 'avionics', name: 'Бортовой компьютер', cost: 90, desc: 'Зенитка стреляет на 20% чаще.' },
+        { id: 'shrapnel', name: 'Осколочные боеголовки', cost: 130, desc: 'Ракеты задевают соседние вертолёты.' },
+        { id: 'sam', name: 'Тяжёлые ракеты', cost: 180, desc: 'Урон Зенитки ещё +50%.' }
+      ] },
+      { title: 'Снайперская', color: DEFS.sniper.color, nodes: [
+        { id: 'sniper', name: 'Открыть Снайперскую', cost: 35, desc: 'Огромная дальность, редкий мощный выстрел.' },
+        { id: 'sn1', name: 'Тепловизор', cost: 50, desc: 'Дальность Снайперской +15%.' },
+        { id: 'sn2', name: 'Бронебойный патрон', cost: 75, desc: 'Урон Снайперской +30%.' },
+        { id: 'sn3', name: 'Скользящий затвор', cost: 110, desc: 'Снайперская стреляет на 20% чаще.' },
+        { id: 'sn4', name: 'Подкалиберный патрон', cost: 150, desc: 'Снайперская игнорирует броню.' },
+        { id: 'sn5', name: 'Меткий стрелок', cost: 210, desc: 'Урон Снайперской ещё +50%.' }
+      ] },
+      { title: 'Огнемётная', color: DEFS.flame.color, nodes: [
+        { id: 'flame', name: 'Открыть Огнемётную', cost: 45, desc: 'Горение со временем, складывается с ядом.' },
+        { id: 'fl1', name: 'Напалм', cost: 65, desc: 'Урон горения +40%.' },
+        { id: 'fl2', name: 'Форсунка', cost: 85, desc: 'Дальность Огнемётной +15%.' },
+        { id: 'fl3', name: 'Густая смесь', cost: 120, desc: 'Горение действует на 1,5 с дольше.' },
+        { id: 'fl4', name: 'Лесной пожар', cost: 160, desc: 'Погибший горящий враг поджигает соседей.' },
+        { id: 'fl5', name: 'Адское пламя', cost: 210, desc: 'Горение ещё +50%, огонь шире и чаще на 15%.' }
+      ] },
+      { title: 'ЗРК', color: DEFS.zrk.color, nodes: [
+        { id: 'zrk', name: 'Открыть ЗРК', cost: 70, desc: 'Ракеты по земле и воздуху, 2×2 клетки.' },
+        { id: 'zk1', name: 'Тепловые ГСН', cost: 80, desc: 'Урон ЗРК +25%.' },
+        { id: 'zk2', name: 'Радар наведения', cost: 105, desc: 'Дальность ЗРК +15%.' },
+        { id: 'zk3', name: 'Автозаряжание', cost: 140, desc: 'ЗРК стреляет на 20% чаще.' },
+        { id: 'zk4', name: 'Кассетная боевая часть', cost: 180, desc: 'Радиус взрыва ЗРК +50%.' },
+        { id: 'zk5', name: 'Тандемные боеголовки', cost: 240, desc: 'Урон ЗРК ещё +30%, броню игнорирует.' }
+      ] },
+      { title: 'Тактика', color: '#e0674f', nodes: [
+        { id: 'scope', name: 'Дальномер', cost: 35, desc: 'Дальность всех башен +12%.' },
+        { id: 'drill', name: 'Боевая подготовка', cost: 65, desc: 'Урон всех башен +10%.' },
+        { id: 'hospital', name: 'Полевой госпиталь', cost: 95, desc: '+1 жизнь после каждой волны (до 40).' },
+        { id: 'drill2', name: 'Тактика Зоны', cost: 140, desc: 'Урон всех башен ещё +12%.' },
+        { id: 'command', name: 'Командный пункт', cost: 200, desc: 'Все башни стреляют на 10% чаще.' },
+        { id: 'overwatch', name: 'Превосходство', cost: 260, desc: 'Урон всех башен ещё +15%.' }
+      ] }
+    ] }
+  ];
+  const NODE = {}, ALL = [];
+  TREE.forEach(g => g.branches.forEach(b => b.nodes.forEach((n, i) => {
+    n.req = i ? b.nodes[i - 1].id : null; NODE[n.id] = n; ALL.push(n);
+  })));
+
+  const NAMES = {
+    monolith: { scout: 'Послушник', grunt: 'Монолитовец', tank: 'Страж', boss: 'Проповедник', heli: 'Трофейный вертолёт', priest: 'Жрец Монолита' },
+    dolg: { scout: 'Рядовой Долга', grunt: 'Боец Долга', tank: 'Тяжёлый Долга', boss: 'Командир Долга', heli: 'Вертолёт поддержки ВС', priest: 'Медик Долга' }
+  };
+  const AUTO_SEC = 15;
+  let autoOn = true, tKey = '';
+  let S, infoKey = '';
+  let homeOpen = true;
+  const shown = {};
+  const has = id => S.res.has(id);
+  const unlocked = k => k === 'arrow' || has(k);
+  const gain = n => Math.round(n * (1 + (has('loot1') ? .15 : 0) + (has('loot2') ? .2 : 0)));
+  const flaskMul = () => 1 + (has('lab1') ? .25 : 0) + (has('lab2') ? .35 : 0) + (has('lab4') ? .5 : 0) + (has('lab5') ? .75 : 0);
+  const towerLimit = () => 10 + (has('log1') ? 2 : 0) + (has('log2') ? 2 : 0) + (has('log3') ? 2 : 0) + (has('log4') ? 2 : 0) + (has('log5') ? 3 : 0);
+  const maxLvl = () => has('eng5') ? 5 : has('eng3') ? 4 : 3;
+
+  function switchLevel(id) {
+    const lv = LEVELS[id] || LEVELS[1];
+    loadMap(lv);
+    for (const k in NAMES[lv.faction]) ENEMY[k].name = NAMES[lv.faction][k];
+    buildTerrain();
+    document.querySelector('header h1').textContent = lv.title;
+    document.querySelector('header .sub').textContent = lv.sub;
+  }
+  function reset() {
+    S = {
+      lives: LV.lives, gold: LV.gold, gBias: .5, autoT: AUTO_SEC, flasks: 0, res: new Set(), wave: 0, running: false, queue: [], spawnT: 0, spawnGap: .8,
+      enemies: [], towers: [], shots: [], fx: [], occ: new Set(),
+      sel: null, build: null, aiming: false, hover: null, mouse: null, paused: false, menu: false, speed: 1, over: null, hpMul: 1, spdMul: 1, started: false
+    };
+    infoKey = '';
+    $('overlay').hidden = true;
+    $('modal').hidden = true;
+    msg('');
+    refreshAll();
+  }
+
+  /* ---------- Башни ---------- */
+  function stats(t) {
+    const d = DEFS[t.type], l = t.lvl - 1;
+    let dmg = d.dmg * (1 + .6 * l), rate = d.rate * (1 - .12 * l), range = d.range + 8 * l;
+    let splash = d.splash ? d.splash + 4 * l : 0, slow = d.slow ? d.slow - .07 * l : 1, slowT = d.slowT || 0;
+    let poison = d.poison ? d.poison * (1 + .6 * l) : 0, poisonT = d.poisonT || 0;
+    let burn = d.burn ? d.burn * (1 + .6 * l) : 0, burnT = d.burnT || 0, aoeBurn = d.burn ? 28 : 0;
+    let pierce = false, aoeSlow = 0, aoeToxic = 0, aaSplash = 0;
+    const gd = 1 + (has('drill') ? .10 : 0) + (has('drill2') ? .12 : 0) + (has('overwatch') ? .15 : 0);
+    dmg *= gd; poison *= gd; burn *= gd;
+    if (has('command')) rate *= .9;
+    if (has('scope')) range *= 1.12;
+    if (t.type === 'arrow') {
+      if (has('mg1')) dmg *= 1.25;
+      if (has('mg4')) dmg *= 1.25;
+      if (has('mg2')) rate *= .8;
+      if (has('mg5')) rate *= .8;
+      if (has('mg3')) range *= 1.15;
+      pierce = has('mg6');
+    } else if (t.type === 'cannon') {
+      if (has('frag')) dmg *= 1.25;
+      if (has('thermo')) dmg *= 1.4;
+      if (has('powder')) splash *= 1.25;
+      if (has('storm')) { splash *= 1.3; rate *= .85; }
+      if (has('ballistic')) range *= 1.15;
+    } else if (t.type === 'frost') {
+      if (has('deep')) slow -= .1;
+      if (has('zero')) { slow -= .15; dmg *= 3; }
+      if (has('core')) slowT *= 1.5;
+      if (has('cryo')) rate *= .8;
+      if (has('epicenter')) aoeSlow = 45;
+      slow = Math.max(.2, slow);
+    } else if (t.type === 'toxic') {
+      if (has('acid')) poison *= 1.4;
+      if (has('neuro')) poison *= 1.5;
+      if (has('fog')) poisonT += 2;
+      if (has('cloud')) aoeToxic = 40;
+    } else if (t.type === 'sniper') {
+      if (has('sn1')) range *= 1.15;
+      if (has('sn2')) dmg *= 1.3;
+      if (has('sn3')) rate *= .8;
+      if (has('sn4')) pierce = true;
+      if (has('sn5')) dmg *= 1.5;
+    } else if (t.type === 'flame') {
+      if (has('fl1')) burn *= 1.4;
+      if (has('fl2')) range *= 1.15;
+      if (has('fl3')) burnT += 1.5;
+      if (has('fl5')) { burn *= 1.5; rate *= .85; aoeBurn = 40; }
+    } else if (t.type === 'zrk') {
+      if (has('zk1')) dmg *= 1.25;
+      if (has('zk2')) range *= 1.15;
+      if (has('zk3')) rate *= .8;
+      if (has('zk4')) splash *= 1.5;
+      if (has('zk5')) { dmg *= 1.3; pierce = true; }
+    } else if (t.type === 'aa') {
+      if (has('rocket')) dmg *= 1.3;
+      if (has('sam')) dmg *= 1.5;
+      if (has('radar')) range *= 1.15;
+      if (has('avionics')) rate *= .8;
+      if (has('shrapnel')) aaSplash = 45;
+    }
+    return { dmg, rate, range, splash, slow, slowT, poison, poisonT, burn, burnT, aoeBurn, pierce, aoeSlow, aoeToxic, aaSplash };
+  }
+  const sizeOf = type => DEFS[type].size || 1;
+  const keysOf = (c, r, sz) => { const o = []; for (let j = 0; j < sz; j++) for (let i = 0; i < sz; i++) o.push((r + j) * COLS + c + i); return o; };
+  const fits = (c, r, sz) => c >= 0 && r >= 0 && c + sz <= COLS && r + sz <= ROWS && keysOf(c, r, sz).every(k => !pathCells.has(k) && !anomCells.has(k) && !S.occ.has(k));
+  const towerAt = cell => S.towers.find(t => { const sz = sizeOf(t.type); return cell.c >= t.c && cell.c < t.c + sz && cell.r >= t.r && cell.r < t.r + sz; });
+  const upCost = t => Math.round(DEFS[t.type].cost * .7 * t.lvl * (1 - (has('eng2') ? .15 : 0) - (has('eng4') ? .15 : 0)));
+  const sellVal = t => Math.round(t.spent * (has('dismantle') ? .85 : .7));
+
+  // Выбор цели: внутри зоны обстрела (если задана), впереди идущие первыми.
+  // Обычные башни предпочитают наземные цели. Замедление и яд не действуют на воздух,
+  // поэтому такие башни берут ещё не затронутых наземных врагов.
+  function pickTarget(t, st) {
+    const d = DEFS[t.type], zr = ZSIZES[t.zi];
+    let best = null, bs = -Infinity;
+    for (const e of S.enemies) {
+      if (e.dead) continue;
+      if (d.airOnly && !e.air) continue;
+      if (Math.hypot(e.x - t.x, e.y - t.y) > st.range) continue;
+      if (t.aim && Math.hypot(e.x - t.aim.x, e.y - t.aim.y) > zr) continue;
+      let score = d.sniper ? e.hp : e.dist;
+      if (!d.airOnly && !d.hitAir && e.air) score -= 5000;
+      if (d.slow || d.poison || d.burn) {
+        if (e.air) score = -2e6;
+        else if (d.slow && e.slowT > .3) score = -1e6 - e.slowT;
+        else if (d.poison && e.poisonT > .6) score = -1e6 - e.poisonT;
+        else if (d.burn && e.burnT > .6) score = -1e6 - e.burnT;
+      }
+      if (score > bs) { bs = score; best = e; }
+    }
+    return best;
+  }
+
+  /* ---------- Волны ---------- */
+  // Здоровье врагов растёт на 12% за волну до 15-й, дальше на 8%.
+  const waveHp = n => n <= 15 ? Math.pow(1.12, n - 1) : Math.pow(1.12, 14) * Math.pow(1.08, n - 15);
+  // Уровень 2: враги крепче и их больше.
+  const waveHp2 = n => 1.1 * (n <= 15 ? Math.pow(1.125, n - 1) : Math.pow(1.125, 14) * Math.pow(1.085, n - 15));
+
+  function startWave() {
+    if (S.running || S.over) return;
+    S.wave++;
+    const n = S.wave, L2 = LV.id === 2, k = L2 ? 6 + Math.round(n * 2.4) : Math.round(1.4 * (6 + 3 * n));
+    S.queue = [];
+    for (let i = 0; i < k; i++) {
+      const r = i % 10;
+      let ty;
+      // Долг: малые, защищённые группы (бойцы и тяжёлые). Монолит: толпа «мяса» с редкими крепкими.
+      if (L2) ty = n < 5 ? (r % 5 < 1 ? 'scout' : 'grunt') : (r % 5 < 2 ? 'grunt' : 'tank');
+      else if (n < 4) ty = r < 9 ? 'scout' : 'grunt';
+      else if (n < 10) ty = r < 7 ? 'scout' : 'grunt';
+      else if (n < 18) ty = r < 6 ? 'scout' : r < 9 ? 'grunt' : 'tank';
+      else ty = r < 5 ? 'scout' : r < 8 ? 'grunt' : 'tank';
+      S.queue.push(ty);
+    }
+    const extras = [];
+    const bosses = n % 5 === 0 ? Math.ceil(n / (L2 ? 7 : 8)) : 0;
+    const helis = L2 ? (n >= 6 ? 1 + Math.floor((n - 6) / 3) : 0) : n >= 10 ? 1 + Math.floor((n - 10) / 6) : 0;
+    const priests = L2 ? (n >= 5 ? 1 + Math.floor((n - 5) / 3) : 0) : n >= 6 ? 1 + Math.floor((n - 6) / 3) : 0;
+    for (let j = 0; j < bosses; j++) extras.push('boss');
+    for (let j = 0; j < helis; j++) extras.push('heli');
+    for (let j = 0; j < priests; j++) extras.push('priest');
+    extras.sort(() => Math.random() - .5);
+    extras.forEach((ty, j) => S.queue.splice(Math.floor((j + 1) * S.queue.length / (extras.length + 1)), 0, ty));
+    S.spawnGap = L2 ? Math.max(.3, 1 - .03 * n) : Math.max(.2, .75 - .025 * n);
+    S.gBias = L2 ? (n % 2 ? .75 : .25) : .5;
+    S.spawnT = 0;
+    S.running = true;
+    S.hpMul = L2 ? waveHp2(n) : waveHp(n);
+    S.spdMul = 1 + (L2 ? .009 : .008) * (n - 1);
+    const bits = [];
+    if (bosses) bits.push('боссов: ' + bosses);
+    if (helis) bits.push('вертолётов: ' + helis);
+    if (priests) bits.push((L2 ? 'медиков: ' : 'жрецов: ') + priests);
+    if (L2) bits.push(S.gBias > .5 ? 'основной натиск: верхний вход' : 'основной натиск: нижний вход');
+    msg('Волна ' + n + ': врагов ' + S.queue.length + (bits.length ? ' (' + bits.join(', ') + ')' : '') + '.');
+    say('pre');
+    Sfx.play('wave');
+    refreshAll();
+  }
+
+  function spawn(type) {
+    const d = ENEMY[type], hp = d.hp * S.hpMul, route = d.air ? makeAirRoute() : makeRoute(pickRoute());
+    S.enemies.push({ x: route[0].x, y: route[0].y, route, i: 1, dist: 0, type, air: !!d.air, hp, max: hp, speed: d.speed * S.spdMul, slowT: 0, slowF: 1, poison: 0, poisonT: 0, ang: 0, dead: false });
+    if (d.air && !S.heliSaid && !inDemo) { S.heliSaid = 1; say('pre', LV.faction === 'dolg' ? 'Вертолёт! Военные прислали поддержку.' : 'Вертолёт! Монолит добыл его у армии.'); }
+  }
+
+  // full = урон идёт полностью (зенитка по воздуху); иначе по воздушным целям урон делится на 2,5.
+  // Броня вычитается из урона удара (но не меньше 25% удара). pierce = игнорировать броню.
+  function hurt(e, d, full, pierce) {
+    if (e.dead) return;
+    const def = ENEMY[e.type];
+    if (e.air && !full) d /= AIR_DIV;
+    if (!pierce && def.armor) d = Math.max(d * .25, d - def.armor);
+    e.hp -= d;
+    if (e.hp <= 0) {
+      e.dead = true;
+      S.gold += gain(def.reward);
+      Sfx.play(e.type === 'boss' || e.type === 'heli' ? 'bigdeath' : 'death');
+      const big = e.type === 'boss' || e.type === 'heli' || e.type === 'priest';
+      S.flasks += def.flask * flaskMul() * (big && has('lab3') ? 2 : 1);
+      S.fx.push({ x: e.x, y: e.y, r: def.r + 6, t: 0, col: '#f2d98a', life: .3 });
+      S.fx.push({ kind: 'flask', x: e.x, y: e.y, t: 0, life: .9 });
+      if (has('fl4') && e.burnT > 0 && !e.air) {
+        for (const o of S.enemies) if (!o.dead && !o.air && o !== e && Math.hypot(o.x - e.x, o.y - e.y) <= 70) {
+          o.burn = Math.max(o.burn || 0, e.burn); o.burnT = Math.max(o.burnT || 0, 3);
+        }
+      }
+      if (has('contagion') && e.poisonT > 0 && !e.air) {
+        for (const o of S.enemies) if (!o.dead && !o.air && o !== e && Math.hypot(o.x - e.x, o.y - e.y) <= 70) {
+          o.poison = Math.max(o.poison || 0, e.poison); o.poisonT = Math.max(o.poisonT, 3);
+        }
+      }
+    }
+  }
+
+  function end(win) {
+    S.over = win ? 'win' : 'lose';
+    $('ov-title').textContent = win ? LV.win[0] : LV.lose[0];
+    $('ov-text').textContent = win
+      ? LV.win[1] + S.lives + '.' + (LV.id === 1 && !PROG.cleared.includes(1) ? ' Открыт уровень 2.' : '') + '\n\n' + LV.epilogue
+      : LV.lose[1] + S.wave + ' из ' + MAX_WAVE + '. Попробуй другую расстановку башен и зон.';
+    Sfx.play(win ? 'win' : 'lose');
+    if (win) recordWin();
+    $('overlay').hidden = false;
+    refreshAll();
+  }
+
+  /* ---------- Обновление ---------- */
+  function update(dt) {
+    if (S.running && S.queue.length) {
+      S.spawnT -= dt;
+      if (S.spawnT <= 0) { spawn(S.queue.shift()); S.spawnT = S.spawnGap; }
+    }
+
+    for (const e of S.enemies) {
+      if (e.dead) continue;
+      if (e.slowT > 0) e.slowT -= dt; else e.slowF = 1;
+      if (e.poisonT > 0) { e.poisonT -= dt; hurt(e, e.poison * dt, false, true); if (e.dead) continue; }
+      if (e.burnT > 0) { e.burnT -= dt; hurt(e, e.burn * dt, false, true); if (e.dead) continue; }
+      let sp = e.speed * e.slowF * dt;
+      while (sp > 0) {
+        const p = e.route[e.i], dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy);
+        if (d <= sp) {
+          e.x = p.x; e.y = p.y; e.dist += d; sp -= d; e.i++;
+          if (e.i >= e.route.length) {
+            e.dead = true;
+            S.lives -= ENEMY[e.type].leak;
+            Sfx.play('leak');
+            S.fx.push({ x: W - 20, y: clamp((LV.bases[e.route.base || 0] + .5) * T + rand(-30, 30), 20, H - 20), r: 26, t: 0, col: '#e0674f', life: .4 });
+            break;
+          }
+        } else {
+          e.x += dx / d * sp; e.y += dy / d * sp; e.dist += sp; sp = 0; e.ang = Math.atan2(dy, dx);
+        }
+      }
+    }
+    // Жрецы лечат ближайших союзников на земле.
+    for (const pr of S.enemies) {
+      if (pr.dead || pr.type !== 'priest') continue;
+      for (const o of S.enemies) {
+        if (o !== pr && !o.dead && !o.air && Math.hypot(o.x - pr.x, o.y - pr.y) <= 90) o.hp = Math.min(o.max, o.hp + o.max * .05 * dt);
+      }
+    }
+    if (S.lives <= 0) { S.lives = 0; end(false); return; }
+
+    for (const t of S.towers) {
+      t.cd -= dt;
+      t.kick = Math.max(0, (t.kick || 0) - dt * 7);
+      const st = stats(t), best = pickTarget(t, st);
+      if (best) {
+        t.angle = Math.atan2(best.y - t.y, best.x - t.x);
+        if (t.cd <= 0) {
+          const d = DEFS[t.type];
+          S.shots.push({ x: t.x, y: t.y, tx: best.x, ty: best.y, target: best, dmg: st.dmg, speed: d.speed, splash: st.splash, slow: st.slow, slowT: st.slowT, poison: st.poison, poisonT: st.poisonT, burn: st.burn, burnT: st.burnT, pierce: st.pierce, aoe: Math.max(st.aoeSlow, st.aoeToxic, st.aoeBurn), aaSplash: st.aaSplash, full: !!(d.airOnly || d.hitAir), col: d.color, type: t.type });
+          t.cd = st.rate; t.kick = 1; Sfx.play(t.type);
+        }
+      }
+    }
+
+    const applyEff = (e, s) => {
+      if (e.air) return;
+      if (s.slowT) { e.slowT = s.slowT; e.slowF = Math.min(e.slowF, s.slow); }
+      if (s.poison) { e.poison = Math.max(e.poison || 0, s.poison); e.poisonT = s.poisonT; }
+      if (s.burn) { e.burn = Math.max(e.burn || 0, s.burn); e.burnT = s.burnT; }
+    };
+    for (const s of S.shots) {
+      if (s.target && !s.target.dead) { s.tx = s.target.x; s.ty = s.target.y; }
+      else if (!s.splash) { s.done = true; continue; }
+      const dx = s.tx - s.x, dy = s.ty - s.y, d = Math.hypot(dx, dy), step = s.speed * dt;
+      s.a = Math.atan2(dy, dx);
+      if (d <= step) {
+        s.done = true;
+        if (s.splash) {
+          for (const e of S.enemies) if (!e.dead && Math.hypot(e.x - s.tx, e.y - s.ty) <= s.splash) hurt(e, s.dmg, s.full, s.pierce);
+          S.fx.push({ x: s.tx, y: s.ty, r: s.splash, t: 0, col: '#ffb15a', life: .35, fill: true });
+          Sfx.play('boom');
+        } else {
+          hurt(s.target, s.dmg, s.full, s.pierce);
+          applyEff(s.target, s);
+          if (s.aoe) for (const e of S.enemies) if (!e.dead && e !== s.target && Math.hypot(e.x - s.tx, e.y - s.ty) <= s.aoe) applyEff(e, s);
+          if (s.aaSplash) for (const e of S.enemies) if (!e.dead && e.air && e !== s.target && Math.hypot(e.x - s.tx, e.y - s.ty) <= s.aaSplash) hurt(e, s.dmg * .5, true);
+          S.fx.push({ x: s.tx, y: s.ty, r: s.type === 'aa' ? 16 : s.aoe ? s.aoe : 10, t: 0, col: s.col, life: .18 });
+        }
+      } else { s.x += dx / d * step; s.y += dy / d * step; }
+    }
+
+    for (const f of S.fx) f.t += dt;
+    S.shots = S.shots.filter(s => !s.done);
+    S.fx = S.fx.filter(f => f.t < f.life);
+    S.enemies = S.enemies.filter(e => !e.dead);
+
+    if (S.running && !S.queue.length && !S.enemies.length) {
+      S.running = false;
+      S.autoT = AUTO_SEC;
+      if (S.wave >= MAX_WAVE) { end(true); return; }
+      let bonus = gain((15 + 2 * S.wave) * (has('trade') ? 2 : 1));
+      if (has('bank')) bonus += Math.min(60, Math.round(S.gold * .04));
+      S.gold += bonus;
+      let note = '';
+      if (has('hospital') && S.lives < 40) { S.lives++; note = ' +1 жизнь.'; }
+      msg('Волна ' + S.wave + ' отбита. Бонус: +' + bonus + ' золота.' + note);
+      say('post');
+      refreshAll();
+      autosave();
+    }
+  }
+
+  /* ---------- Местность (рисуется один раз) ---------- */
+  let terrain = document.createElement('canvas');
+  terrain.width = W; terrain.height = H;
+  function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function buildTerrain() {
+    const g = terrain.getContext('2d'), rnd = mulberry32(LV.seed), fac = LV.theme === 'factory';
+    const isPath = (c, r) => c >= 0 && r >= 0 && c < COLS && r < ROWS && pathCells.has(r * COLS + c);
+    const isAn = (c, r) => c >= 0 && r >= 0 && c < COLS && r < ROWS && anomCells.has(r * COLS + c);
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const x = c * T, y = r * T, p = isPath(c, r), an = isAn(c, r), ck = (r + c) % 2;
+      g.fillStyle = an ? '#151819' : fac ? (p ? (ck ? '#26282b' : '#292b2e') : (ck ? '#3f4448' : '#42474b')) : p ? (ck ? '#2b2e30' : '#2e3133') : (ck ? '#3a3f3f' : '#3d4242');
+      g.fillRect(x, y, T, T);
+      for (let i = 0; i < 8; i++) {
+        g.fillStyle = rnd() < .5 ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.2)';
+        g.fillRect(x + rnd() * T, y + rnd() * T, 1 + rnd() * 2, 1 + rnd() * 2);
+      }
+      if (fac && !an) {
+        g.strokeStyle = 'rgba(0,0,0,.28)'; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, T - 1, T - 1);
+        if (!p) { g.fillStyle = 'rgba(210,220,225,.28)'; for (const [dx, dy] of [[4, 4], [T - 6, 4], [4, T - 6], [T - 6, T - 6]]) g.fillRect(x + dx, y + dy, 2, 2); }
+        if (rnd() < .07) { g.fillStyle = 'rgba(8,10,12,.45)'; g.beginPath(); g.ellipse(x + 8 + rnd() * 24, y + 8 + rnd() * 24, 5 + rnd() * 6, 3 + rnd() * 4, rnd() * 3, 0, Math.PI * 2); g.fill(); }
+        if (p && rnd() < .12) { g.strokeStyle = 'rgba(255,255,255,.07)'; g.beginPath(); g.moveTo(x + 4, y + 10 + rnd() * 20); g.lineTo(x + T - 4, y + 10 + rnd() * 20); g.stroke(); }
+      }
+      if (!an && !fac && rnd() < .13) {
+        g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 1; g.beginPath();
+        let px = x + rnd() * T, py = y + rnd() * T; g.moveTo(px, py);
+        for (let k = 0; k < 3; k++) { px += (rnd() - .5) * 16; py += (rnd() - .5) * 16; g.lineTo(px, py); }
+        g.stroke();
+      }
+      if (!fac && !p && !an && rnd() < .11) {
+        g.strokeStyle = 'rgba(100,112,66,.65)'; g.lineWidth = 1.2;
+        const bx = x + 6 + rnd() * (T - 12), by = y + 8 + rnd() * (T - 14);
+        for (let k = -1; k <= 1; k++) { g.beginPath(); g.moveTo(bx, by); g.lineTo(bx + k * 3, by - 5 - rnd() * 3); g.stroke(); }
+      }
+      if (!fac && !p && !an && rnd() < .06) {
+        g.fillStyle = 'rgba(18,20,20,.55)';
+        g.fillRect(x + 6 + rnd() * 18, y + 6 + rnd() * 18, 4 + rnd() * 4, 3 + rnd() * 3);
+      }
+    }
+    // кромка дороги (на заводе: жёлто-чёрная предупреждающая полоса)
+    const edges = () => {
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+        if (!isPath(c, r)) continue;
+        const x = c * T, y = r * T;
+        const seg = (x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+        if (r > 0 && !isPath(c, r - 1)) seg(x, y + 1, x + T, y + 1);
+        if (r < ROWS - 1 && !isPath(c, r + 1)) seg(x, y + T - 1, x + T, y + T - 1);
+        if (c > 0 && !isPath(c - 1, r)) seg(x + 1, y, x + 1, y + T);
+        if (c < COLS - 1 && !isPath(c + 1, r)) seg(x + T - 1, y, x + T - 1, y + T);
+      }
+    };
+    g.lineCap = 'butt';
+    if (fac) {
+      g.strokeStyle = '#0d0e10'; g.lineWidth = 5; edges();
+      g.strokeStyle = '#d4a72c'; g.lineWidth = 3; g.setLineDash([10, 10]); edges(); g.setLineDash([]);
+    } else { g.strokeStyle = '#6a7172'; g.lineWidth = 2; edges(); }
+    // разметка по центру
+    g.strokeStyle = 'rgba(217,185,70,.38)'; g.lineWidth = 2; g.setLineDash([12, 14]);
+    g.beginPath();
+    centers.forEach(cen => cen.forEach(([c, r], i) => { const x = (c + .5) * T, y = (r + .5) * T; i ? g.lineTo(x, y) : g.moveTo(x, y); }));
+    g.stroke(); g.setLineDash([]);
+    // граница аномалий
+    g.strokeStyle = 'rgba(217,164,65,.75)'; g.lineWidth = 2; g.setLineDash([6, 5]);
+    for (const key of anomList) {
+      const c = key % COLS, r = (key - c) / COLS, x = c * T, y = r * T;
+      const seg = (x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+      if (!isAn(c, r - 1)) seg(x, y + 1, x + T, y + 1);
+      if (!isAn(c, r + 1)) seg(x, y + T - 1, x + T, y + T - 1);
+      if (!isAn(c - 1, r)) seg(x + 1, y, x + 1, y + T);
+      if (!isAn(c + 1, r)) seg(x + T - 1, y, x + T - 1, y + T);
+    }
+    g.setLineDash([]);
+  }
+
+  /* ---------- Рисование ---------- */
+  function circle(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); }
+  function rrect(x, y, w, h, r) {
+    ctx.beginPath(); ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+  const RING = ['', '#25292b', '#cfd6d9', '#e2b04b', '#7fe0ff', '#ff9a3c'];
+
+  function drawAnomalies(tm) {
+    for (const key of anomList) {
+      const c = key % COLS, r = (key - c) / COLS, cx = (c + .5) * T, cy = (r + .5) * T, ph = (c * 7 + r * 13) % 10;
+      const pulse = .5 + .5 * Math.sin(tm * 2 + ph);
+      const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, 28);
+      g.addColorStop(0, 'rgba(120,255,214,' + (.26 + .22 * pulse) + ')');
+      g.addColorStop(.6, 'rgba(255,170,60,' + (.07 + .08 * pulse) + ')');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fillRect(c * T - 4, r * T - 4, T + 8, T + 8);
+      for (let k = 0; k < 2; k++) {
+        const a = tm * (1.2 + k * .7) + ph + k * 3;
+        ctx.fillStyle = 'rgba(215,255,240,' + (.45 + .4 * Math.sin(tm * 5 + ph + k)) + ')';
+        circle(cx + Math.cos(a) * (8 + k * 4), cy + Math.sin(a * 1.3) * (8 + k * 4), 1.7); ctx.fill();
+      }
+    }
+  }
+
+  function zrkBase(t) {
+    ctx.fillStyle = 'rgba(0,0,0,.35)'; rrect(-34, -32, 72, 72, 8); ctx.fill();
+    ctx.fillStyle = '#454b4c'; rrect(-36, -36, 72, 72, 8); ctx.fill();
+    ctx.strokeStyle = RING[t.lvl]; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.fillStyle = '#586061'; rrect(-31, -31, 62, 62, 6); ctx.fill();
+    ctx.strokeStyle = '#2b3031'; ctx.lineWidth = 1; ctx.strokeRect(-31, 0, 62, 0); ctx.beginPath(); ctx.moveTo(0, -31); ctx.lineTo(0, 31); ctx.stroke();
+    ctx.fillStyle = '#d9b73f';
+    for (const [x, y] of [[-33, -33], [33, -33], [-33, 33], [33, 33]]) { ctx.fillRect(x - 2, y - 2, 4, 4); }
+    ctx.fillStyle = '#2b3031';
+    for (const [x, y] of [[-27, -27], [27, -27], [-27, 27], [27, 27]]) { circle(x, y, 2); ctx.fill(); }
+  }
+  function towerBase(t) {
+    ctx.fillStyle = 'rgba(0,0,0,.35)'; rrect(-14, -12, 32, 32, 6); ctx.fill();
+    ctx.fillStyle = '#454b4c'; rrect(-16, -16, 32, 32, 6); ctx.fill();
+    ctx.strokeStyle = RING[t.lvl]; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.fillStyle = '#586061'; rrect(-12, -12, 24, 24, 4); ctx.fill();
+    ctx.fillStyle = '#2b3031';
+    for (const [x, y] of [[-13.5, -13.5], [13.5, -13.5], [-13.5, 13.5], [13.5, 13.5]]) { circle(x, y, 1.4); ctx.fill(); }
+  }
+
+  function drawTower(t) {
+    const d = DEFS[t.type], tm = performance.now() / 1000, kick = (t.kick || 0) * 3, flash = (t.kick || 0) > .65;
+    ctx.save();
+    ctx.translate(t.x, t.y);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    if (t.type === 'zrk') zrkBase(t); else towerBase(t);
+
+    if (t.type === 'arrow') {
+      // пулемёт на станке со щитом и коробом с лентой
+      ctx.rotate(t.angle); ctx.translate(-kick * .8, 0);
+      ctx.fillStyle = '#5d6140'; rrect(-9, 3, 10, 7, 1.5); ctx.fill();
+      ctx.strokeStyle = '#2c2f1c'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.strokeStyle = '#d8b84a'; ctx.lineWidth = 1.6; ctx.setLineDash([2, 2]);
+      ctx.beginPath(); ctx.moveTo(-3, 3); ctx.lineTo(1, .5); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#2f3436'; rrect(-8, -4, 14, 8, 2); ctx.fill();
+      ctx.strokeStyle = '#7a8284'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(-4, 0, 11, -1, 1); ctx.stroke();
+      ctx.fillStyle = '#1d2123'; ctx.fillRect(6, -1.6, 17, 3.2);
+      ctx.fillStyle = '#3a4042'; ctx.fillRect(10, -2.6, 7, 5.2);
+      ctx.fillStyle = '#1d2123'; ctx.fillRect(22, -3, 3, 6);
+      if (flash) { ctx.fillStyle = 'rgba(255,224,130,.95)'; ctx.beginPath(); ctx.moveTo(25, 0); ctx.lineTo(31, -3); ctx.lineTo(29, 0); ctx.lineTo(31, 3); ctx.closePath(); ctx.fill(); }
+    } else if (t.type === 'cannon') {
+      // миномёт: опорная плита, сошки, ствол
+      ctx.fillStyle = '#3a403a'; ctx.beginPath(); ctx.arc(0, 0, 11, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#1d221d'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.rotate(t.angle); ctx.translate(-kick * 1.4, 0);
+      ctx.strokeStyle = '#2a2f2a'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(4, 0); ctx.lineTo(-4, -9); ctx.moveTo(4, 0); ctx.lineTo(-4, 9); ctx.stroke();
+      ctx.fillStyle = '#55603f'; rrect(-4, -5, 20, 10, 2); ctx.fill();
+      ctx.strokeStyle = '#1d2418'; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.fillStyle = d.color; ctx.fillRect(2, -5.2, 2.5, 10.4); ctx.fillRect(10, -5.2, 2.5, 10.4);
+      ctx.fillStyle = '#161a16'; ctx.beginPath(); ctx.ellipse(16, 0, 2.2, 4.2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#3c4430'; circle(-4, 0, 4.5); ctx.fill();
+      if (flash) { ctx.fillStyle = 'rgba(255,170,70,.95)'; circle(20, 0, 5); ctx.fill(); ctx.fillStyle = 'rgba(255,240,180,.95)'; circle(20, 0, 2.5); ctx.fill(); }
+    } else if (t.type === 'frost') {
+      // пушка на артефакте: кристалл-ядро в катушках и ствол с электродами
+      const pulse = .5 + .5 * Math.sin(tm * 3 + t.c);
+      ctx.fillStyle = '#2a3033'; ctx.beginPath(); ctx.arc(0, 0, 12, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#12171a'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.strokeStyle = '#8a9496'; ctx.lineWidth = 1.5; circle(0, 0, 9.5); ctx.stroke();
+      const g = ctx.createRadialGradient(0, 0, 1, 0, 0, 17);
+      g.addColorStop(0, 'rgba(130,225,255,' + (.6 + .3 * pulse) + ')'); g.addColorStop(1, 'rgba(130,225,255,0)');
+      ctx.fillStyle = g; circle(0, 0, 17); ctx.fill();
+      ctx.save(); ctx.rotate(tm * .8);
+      ctx.beginPath(); ctx.moveTo(0, -7.5); ctx.lineTo(5.5, 0); ctx.lineTo(0, 7.5); ctx.lineTo(-5.5, 0); ctx.closePath();
+      ctx.fillStyle = d.color; ctx.fill(); ctx.strokeStyle = '#e8f8ff'; ctx.lineWidth = 1.3; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,.5)';
+      ctx.beginPath(); ctx.moveTo(0, -7.5); ctx.lineTo(-5.5, 0); ctx.lineTo(0, 2); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      ctx.rotate(t.angle); ctx.translate(-kick, 0);
+      ctx.fillStyle = '#2f383c'; rrect(5, -4, 11, 8, 2); ctx.fill();
+      ctx.fillStyle = '#aab6b9'; ctx.fillRect(14, -6, 9, 2); ctx.fillRect(14, 4, 9, 2);
+      ctx.fillStyle = 'rgba(130,225,255,' + (.55 + .35 * pulse + (flash ? .3 : 0)) + ')'; circle(20, 0, 3); ctx.fill();
+    } else if (t.type === 'toxic') {
+      // химическая: бак со знаком опасности и поворотное сопло
+      const pulse = .5 + .5 * Math.sin(tm * 3);
+      ctx.fillStyle = '#394533'; ctx.beginPath(); ctx.arc(0, 0, 13, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#161c13'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = '#d9c23a';
+      for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 10, i * 2.094 + .35, i * 2.094 + 1.75); ctx.closePath(); ctx.fill(); }
+      ctx.fillStyle = '#394533'; circle(0, 0, 3.4); ctx.fill();
+      ctx.fillStyle = 'rgba(139,212,80,' + (.6 + .4 * pulse) + ')'; circle(0, 0, 2); ctx.fill();
+      ctx.rotate(t.angle); ctx.translate(-kick, 0);
+      ctx.fillStyle = '#566650'; rrect(4, -3.5, 14, 7, 2); ctx.fill();
+      ctx.fillStyle = '#1f2a1b'; ctx.fillRect(16, -4.5, 3, 9);
+      ctx.fillStyle = d.color; circle(19.5, 0, 2.6); ctx.fill();
+    } else if (t.type === 'sniper') {
+      // снайперская: лёгкая опора, длинный ствол с оптикой и сошками
+      ctx.fillStyle = '#3a403a'; ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#1d221d'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.rotate(t.angle); ctx.translate(-kick * 1.6, 0);
+      ctx.strokeStyle = '#23282a'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(9, -8); ctx.moveTo(14, 0); ctx.lineTo(9, 8); ctx.stroke();
+      ctx.fillStyle = '#566048'; rrect(-9, -3.6, 16, 7.2, 2); ctx.fill();
+      ctx.strokeStyle = '#1d2418'; ctx.lineWidth = 1.1; ctx.stroke();
+      ctx.fillStyle = '#1d2123'; ctx.fillRect(7, -1.5, 27, 3);
+      ctx.fillStyle = '#2f3436'; ctx.fillRect(31, -2.3, 5, 4.6);
+      ctx.fillStyle = '#161a1c'; rrect(-1, -7.4, 11, 3.6, 1.4); ctx.fill();
+      ctx.fillStyle = d.color; ctx.fillRect(0, -6.6, 2, 2); ctx.fillRect(8, -6.6, 2, 2);
+      if (flash) { ctx.fillStyle = 'rgba(255,240,190,.95)'; ctx.beginPath(); ctx.moveTo(36, 0); ctx.lineTo(44, -3); ctx.lineTo(41, 0); ctx.lineTo(44, 3); ctx.closePath(); ctx.fill(); }
+    } else if (t.type === 'flame') {
+      // огнемётная: баллон на спине и широкое сопло с дежурным пламенем
+      const pulse = .5 + .5 * Math.sin(tm * 9 + t.c);
+      ctx.fillStyle = '#4a3a30'; ctx.beginPath(); ctx.arc(0, 0, 12, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#1d1511'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = '#b8432a'; ctx.beginPath(); ctx.arc(-3, -4, 4.6, 0, Math.PI * 2); ctx.arc(-3, 4, 4.6, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#3a1710'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#e8c25a'; ctx.fillRect(-5, -9, 4, 2); ctx.fillRect(-5, 7, 4, 2);
+      ctx.rotate(t.angle); ctx.translate(-kick, 0);
+      ctx.fillStyle = '#2c2a28'; rrect(3, -3.4, 14, 6.8, 2); ctx.fill();
+      ctx.fillStyle = '#6b665f'; ctx.fillRect(15, -5, 5, 10);
+      ctx.fillStyle = 'rgba(255,150,50,' + (.55 + .4 * pulse + (flash ? .3 : 0)) + ')'; circle(22, 0, 3 + pulse * 1.2 + (flash ? 3 : 0)); ctx.fill();
+      ctx.fillStyle = 'rgba(255,235,160,.9)'; circle(21.5, 0, 1.6); ctx.fill();
+    } else if (t.type === 'zrk') {
+      // ЗРК: поворотная пусковая с четырьмя ракетами, РЛС на корме
+      const sweep = tm * 2.2;
+      ctx.fillStyle = '#3d4439'; ctx.beginPath(); ctx.arc(0, 0, 20, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#1b2016'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.rotate(t.angle); ctx.translate(-kick * 1.5, 0);
+      ctx.fillStyle = '#4e5a3a'; rrect(-14, -17, 28, 34, 4); ctx.fill();
+      ctx.strokeStyle = '#1b2016'; ctx.lineWidth = 1.5; ctx.stroke();
+      for (const y of [-13, -4.5, 4.5, 13]) {
+        ctx.fillStyle = '#1b2022'; ctx.fillRect(-4, y - 3.3, 28, 6.6);
+        ctx.fillStyle = '#d9dccb'; ctx.fillRect(18, y - 2.4, 8, 4.8);
+        ctx.fillStyle = d.color; ctx.beginPath(); ctx.moveTo(26, y - 2.4); ctx.lineTo(31, y); ctx.lineTo(26, y + 2.4); ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = '#2a301f'; circle(-6, 0, 6); ctx.fill();
+      ctx.save(); ctx.translate(-6, 0); ctx.rotate(sweep - t.angle);
+      ctx.strokeStyle = d.color; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -9); ctx.stroke();
+      ctx.fillStyle = d.color; ctx.fillRect(-4, -11, 8, 2.4); ctx.restore();
+      if (flash) { ctx.fillStyle = 'rgba(255,230,150,.9)'; circle(32, -8.5, 5); ctx.fill(); circle(32, 8.5, 5); ctx.fill(); }
+    } else {
+      // зенитка: спаренные стволы
+      ctx.fillStyle = '#3a4030'; ctx.beginPath(); ctx.arc(0, 0, 11, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#1b2016'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.rotate(t.angle); ctx.translate(-kick * 1.2, 0);
+      ctx.fillStyle = '#1b2022'; ctx.fillRect(5, -6, 20, 3); ctx.fillRect(5, 3, 20, 3);
+      ctx.fillStyle = '#3a4244'; ctx.fillRect(8, -6.6, 8, 4.2); ctx.fillRect(8, 2.4, 8, 4.2);
+      ctx.fillStyle = '#1b2022'; ctx.fillRect(24, -6.6, 3, 4.2); ctx.fillRect(24, 2.4, 3, 4.2);
+      ctx.fillStyle = '#4e5a3a'; rrect(-9, -8, 16, 16, 3); ctx.fill();
+      ctx.strokeStyle = '#1b2016'; ctx.lineWidth = 1.3; ctx.stroke();
+      ctx.fillStyle = d.color; ctx.fillRect(-6, -1.2, 10, 2.4);
+      ctx.fillStyle = '#2a301f'; circle(-2, 0, 3.2); ctx.fill();
+      if (flash) { ctx.fillStyle = 'rgba(255,230,150,.95)'; circle(28, -4.5, 3); ctx.fill(); circle(28, 4.5, 3); ctx.fill(); }
+    }
+    ctx.restore();
+    ctx.fillStyle = t.lvl >= 4 ? '#7fe0ff' : t.lvl === 3 ? '#e2b04b' : '#f3f3ea';
+    const dy = sizeOf(t.type) === 2 ? 37 : 19;
+    for (let i = 0; i < t.lvl; i++) { circle(t.x - (t.lvl - 1) * 3.5 + i * 7, t.y + dy, 1.7); ctx.fill(); }
+  }
+
+  // Наземные враги: фанатики Монолита, вид сверху.
+  function drawEnemy(e) {
+    const d = ENEMY[e.type], r = d.r, tm = performance.now() / 1000, step = Math.sin(e.dist / 7), D = LV.faction === 'dolg', ac = D ? '124,240,162' : '127,224,255';
+    ctx.fillStyle = 'rgba(0,0,0,.3)';
+    if (e.type === 'priest') {
+      ctx.save();
+      ctx.fillStyle = 'rgba(' + ac + ',.05)'; circle(e.x, e.y, 90); ctx.fill();
+      ctx.strokeStyle = 'rgba(' + ac + ',' + (.2 + .1 * Math.sin(tm * 3)) + ')'; ctx.lineWidth = 2; ctx.setLineDash([5, 6]);
+      circle(e.x, e.y, 90); ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = 'rgba(0,0,0,.3)';
+    }
+    ctx.beginPath(); ctx.ellipse(e.x + 1, e.y + r * .75, r * .95, r * .45, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.save();
+    ctx.translate(e.x, e.y); ctx.rotate(e.ang);
+    ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    const dot = (x, y, rad, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill(); };
+    // Камуфляж «Берёзка»: светло-серая основа, серые и тёмные пятна, обрезанные по контуру тела.
+    const camoEll = (rx, ry, base, sp) => {
+      ctx.fillStyle = base; ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.clip();
+      const P = [[-.5, -.55, .34, .2], [.45, -.25, .3, .18], [-.2, .2, .36, .2], [.4, .6, .28, .16], [-.45, .75, .26, .14], [.1, -.85, .24, .12], [.05, .02, .16, .1]];
+      P.forEach((q, i) => { ctx.fillStyle = sp[i % 2]; ctx.beginPath(); ctx.ellipse(q[0] * rx, q[1] * ry, q[2] * rx * 1.4, q[3] * ry * 1.3, i * .9, 0, Math.PI * 2); ctx.fill(); });
+      ctx.fillStyle = sp[1];
+      for (let i = 0; i < 5; i++) ctx.fillRect((i * .37 - .8) * rx, ((i * 5) % 7 / 3.5 - 1) * ry, rx * .45, 1.6);
+      ctx.restore(); ctx.stroke();
+    };
+    const body = (col, sp) => { if (sp) camoEll(r * .62, r * 1.0, col, sp); else { ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(0, 0, r * .62, r * 1.0, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); } };
+    ctx.fillStyle = '#14181a';
+    ctx.beginPath(); ctx.ellipse(-r * .1 + step * r * .45, -r * .38, r * .4, r * .22, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(-r * .1 - step * r * .45, r * .38, r * .4, r * .22, 0, 0, Math.PI * 2); ctx.fill();
+    if (D) {
+      const RED = '#b3302b', ORG = 'rgba(255,170,70,.95)';
+      if (e.type === 'scout') {
+        ctx.fillStyle = '#cfd6d9'; ctx.fillRect(r * .4, r * .7, r * 1.1, 1.8);
+        body('#2c2d31', ['#7a2323', '#101113']);
+        dot(r * .1, 0, r * .52, '#8e2a2a'); ctx.stroke();
+        ctx.fillStyle = ORG; ctx.fillRect(r * .45, -r * .22, 2, r * .44);
+      } else if (e.type === 'grunt') {
+        ctx.fillStyle = '#15181a';
+        ctx.fillRect(r * .1, r * .5, r * 1.9, 2.6); ctx.fillRect(-r * .1, r * .5, r * .3, 3); ctx.fillRect(r * .7, r * .5 + 2.6, 3, 5);
+        body('#2a2b2f', ['#8a2424', '#0f1012']);
+        dot(0, -r * .95, r * .32, RED); ctx.stroke(); dot(0, r * .95, r * .32, RED); ctx.stroke();
+        dot(r * .1, 0, r * .55, '#16171a'); ctx.stroke();
+        ctx.fillStyle = ORG; ctx.fillRect(r * .4, -r * .32, 2.4, r * .64);
+      } else if (e.type === 'tank') {
+        ctx.fillStyle = '#3a1c1c'; ctx.fillRect(-r * .95, -r * .5, r * .55, r);
+        ctx.fillStyle = 'rgba(255,120,70,' + (.45 + .3 * Math.sin(tm * 4)) + ')'; ctx.fillRect(-r * .85, -r * .3, r * .3, r * .6);
+        ctx.fillStyle = '#101113'; ctx.fillRect(r * .1, -r * .25, r * 2.1, 4.4);
+        dot(r * .6, r * .35, 4.5, '#2d2224');
+        camoEll(r * .65, r * 1.05, '#32282a', ['#8a2424', '#121315']);
+        dot(0, -r * .95, r * .5, RED); ctx.stroke(); dot(0, r * .95, r * .5, RED); ctx.stroke();
+        dot(0, -r * .95, r * .2, '#1a1b1e'); dot(0, r * .95, r * .2, '#1a1b1e');
+        dot(r * .15, 0, r * .5, '#121315'); ctx.stroke();
+        ctx.fillStyle = ORG; ctx.fillRect(r * .45, -r * .3, 2.6, r * .6);
+      } else if (e.type === 'priest') {
+        ctx.fillStyle = '#e8e8e8'; ctx.fillRect(r * .3, r * .55, r * .8, r * .55);
+        ctx.fillStyle = '#c0372f'; ctx.fillRect(r * .6, r * .62, 2, r * .4); ctx.fillRect(r * .45, r * .78, r * .5, 2);
+        body('#2f3033', ['#4a4c52', '#17181a']);
+        ctx.fillStyle = '#f0f0f0'; circle(-r * .12, 0, r * .3); ctx.fill();
+        ctx.fillStyle = '#c0372f'; ctx.fillRect(-r * .12 - 1.2, -r * .2, 2.4, r * .4); ctx.fillRect(-r * .12 - r * .2, -1.2, r * .4, 2.4);
+        dot(r * .1, 0, r * .52, '#8e2a2a'); ctx.stroke();
+        dot(r * .5, 0, 1.8, 'rgb(' + ac + ')');
+      } else {
+        const glow = ctx.createRadialGradient(0, 0, r * .6, 0, 0, r * 2.2);
+        glow.addColorStop(0, 'rgba(255,90,70,' + (.22 + .14 * Math.sin(tm * 3)) + ')'); glow.addColorStop(1, 'rgba(255,90,70,0)');
+        dot(0, 0, r * 2.2, glow);
+        ctx.save(); ctx.translate(-r * 1.05, 0);
+        ctx.fillStyle = '#0c0f11'; ctx.strokeStyle = '#d9473b'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.rect(-r * .25, -r * .9, r * .5, r * 1.8); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,90,70,.5)'; ctx.fillRect(-1, -r * .8, 2, r * 1.6);
+        ctx.restore();
+        ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(0,0,0,.6)';
+        camoEll(r * .66, r * 1.05, '#2b2022', ['#a82a2a', '#0d0e10']);
+        dot(0, -r * .98, r * .45, RED); ctx.stroke(); dot(0, r * .98, r * .45, RED); ctx.stroke();
+        dot(r * .15, 0, r * .52, '#16171a'); ctx.stroke();
+        dot(r * .5, -r * .2, 2.4, '#ffb347'); dot(r * .5, r * .2, 2.4, '#ffb347');
+        for (let i = 0; i < 3; i++) {
+          const a = tm * 1.8 + i * 2.1, x = Math.cos(a) * r * 1.5, y = Math.sin(a) * r * 1.5;
+          ctx.fillStyle = '#ff6a4a'; ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x + 2.5, y); ctx.lineTo(x, y + 4); ctx.lineTo(x - 2.5, y); ctx.closePath(); ctx.fill();
+        }
+      }
+    } else if (e.type === 'scout') {
+      ctx.fillStyle = '#cfd6d9'; ctx.fillRect(r * .4, r * .7, r * 1.1, 1.8);
+      body('#d3d7d6', ['#8d9396', '#3b4144']);
+      dot(r * .1, 0, r * .52, '#aab0b2'); ctx.stroke();
+      dot(r * .5, 0, 1.6, '#7be8ff');
+    } else if (e.type === 'grunt') {
+      ctx.fillStyle = '#15181a';
+      ctx.fillRect(r * .1, r * .5, r * 1.9, 2.6); ctx.fillRect(-r * .1, r * .5, r * .3, 3); ctx.fillRect(r * .7, r * .5 + 2.6, 3, 5);
+      body('#c5cacb', ['#7c8387', '#2a3034']);
+      dot(0, -r * .95, r * .32, '#dfe2e2'); ctx.stroke(); dot(0, r * .95, r * .32, '#dfe2e2'); ctx.stroke();
+      dot(r * .1, 0, r * .55, '#9aa1a4'); ctx.stroke();
+      ctx.fillStyle = 'rgba(111,230,255,.95)'; ctx.fillRect(r * .4, -r * .32, 2.4, r * .64);
+    } else if (e.type === 'tank') {
+      ctx.fillStyle = '#23282b'; ctx.fillRect(-r * .95, -r * .5, r * .55, r);
+      ctx.fillStyle = 'rgba(95,208,255,' + (.5 + .3 * Math.sin(tm * 4)) + ')'; ctx.fillRect(-r * .85, -r * .3, r * .3, r * .6);
+      ctx.fillStyle = '#101315'; ctx.fillRect(r * .1, -r * .25, r * 2.1, 4.4);
+      dot(r * .6, r * .35, 4.5, '#2d3338');
+      camoEll(r * .65, r * 1.05, '#b9bfc1', ['#6f777b', '#262c30']);
+      dot(0, -r * .95, r * .5, '#d6dadb'); ctx.stroke(); dot(0, r * .95, r * .5, '#d6dadb'); ctx.stroke();
+      dot(0, -r * .95, r * .2, '#d9a441'); dot(0, r * .95, r * .2, '#d9a441');
+      dot(r * .15, 0, r * .5, '#8e979b'); ctx.stroke();
+      ctx.fillStyle = 'rgba(111,230,255,.95)'; ctx.fillRect(r * .45, -r * .3, 2.6, r * .6);
+    } else if (e.type === 'priest') {
+      ctx.strokeStyle = '#8fa0b8'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(-r * .2, r * .9); ctx.lineTo(r * 1.5, r * .9); ctx.stroke();
+      dot(r * 1.6, r * .9, 3.2 + Math.sin(tm * 5), '#7fe0ff');
+      ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(0,0,0,.6)';
+      body('#e3e7ea', ['#aeb8c4', '#6b7890']);
+      dot(r * .1, 0, r * .55, '#7d8aa0'); ctx.stroke();
+      dot(r * .5, 0, 1.8, '#7fe0ff');
+    } else {
+      const glow = ctx.createRadialGradient(0, 0, r * .6, 0, 0, r * 2.2);
+      glow.addColorStop(0, 'rgba(95,208,255,' + (.22 + .14 * Math.sin(tm * 3)) + ')'); glow.addColorStop(1, 'rgba(95,208,255,0)');
+      dot(0, 0, r * 2.2, glow);
+      ctx.save(); ctx.translate(-r * 1.05, 0);
+      ctx.fillStyle = '#0c0f11'; ctx.strokeStyle = '#5fd0ff'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.rect(-r * .25, -r * .9, r * .5, r * 1.8); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(95,208,255,.5)'; ctx.fillRect(-1, -r * .8, 2, r * 1.6);
+      ctx.restore();
+      ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(0,0,0,.6)';
+      camoEll(r * .66, r * 1.05, '#9aa1a4', ['#5a6266', '#1b2023']);
+      dot(0, -r * .98, r * .45, '#cdd3d5'); ctx.stroke(); dot(0, r * .98, r * .45, '#cdd3d5'); ctx.stroke();
+      dot(r * .15, 0, r * .52, '#3a4348'); ctx.stroke();
+      dot(r * .5, -r * .2, 2.4, '#ff4a36'); dot(r * .5, r * .2, 2.4, '#ff4a36');
+      for (let i = 0; i < 3; i++) {
+        const a = tm * 1.8 + i * 2.1, x = Math.cos(a) * r * 1.5, y = Math.sin(a) * r * 1.5;
+        ctx.fillStyle = '#7fe0ff'; ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x + 2.5, y); ctx.lineTo(x, y + 4); ctx.lineTo(x - 2.5, y); ctx.closePath(); ctx.fill();
+      }
+    }
+    ctx.restore();
+    if (e.slowT > 0) { ctx.strokeStyle = '#6ec3e8'; ctx.lineWidth = 3; circle(e.x, e.y, r + 3); ctx.stroke(); }
+    if (e.burnT > 0) {
+      ctx.fillStyle = 'rgba(255,110,30,.28)'; circle(e.x, e.y, r + 2); ctx.fill();
+      for (let i = 0; i < 4; i++) {
+        const ph = (tm * 2.2 + i / 4 + e.y * .01) % 1, fx = e.x + (i - 1.5) * r * .5, fy = e.y - ph * r * 1.6;
+        ctx.fillStyle = i % 2 ? 'rgba(255,200,80,' + (1 - ph) + ')' : 'rgba(255,100,30,' + (1 - ph) + ')';
+        ctx.beginPath(); ctx.moveTo(fx - 2.6, fy + 3); ctx.lineTo(fx, fy - 5 - ph * 3); ctx.lineTo(fx + 2.6, fy + 3); ctx.closePath(); ctx.fill();
+      }
+    }
+    if (e.poisonT > 0) {
+      ctx.fillStyle = 'rgba(120,200,70,.3)'; circle(e.x, e.y, r); ctx.fill();
+      for (let i = 0; i < 3; i++) {
+        const ph = (tm * 1.2 + i / 3 + e.x * .01) % 1;
+        ctx.fillStyle = 'rgba(170,235,110,' + (1 - ph) + ')';
+        circle(e.x + (i - 1) * r * .55, e.y - r * .2 - ph * r * 1.3, 2); ctx.fill();
+      }
+    }
+  }
+
+  // Вертолёт Монолита: летит выше всех, тень смещена.
+  function drawHeli(e) {
+    const r = 20, tm = performance.now() / 1000, dg = LV.faction === 'dolg';
+    ctx.save(); ctx.translate(e.x + 14, e.y + 26); ctx.rotate(e.ang);
+    ctx.fillStyle = 'rgba(0,0,0,.22)';
+    ctx.beginPath(); ctx.ellipse(0, 0, r * 1.25, r * .58, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(-r * 2.3, -1.5, r * 1.6, 3);
+    ctx.restore();
+    ctx.save(); ctx.translate(e.x, e.y); ctx.rotate(e.ang);
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.fillStyle = '#2b3135'; ctx.fillRect(-r * 2.3, -2.2, r * 1.6, 4.4); ctx.fillRect(-r * 2.3, -6, 5, 12);
+    ctx.save(); ctx.translate(-r * 2.3, 0); ctx.rotate(tm * 30);
+    ctx.strokeStyle = 'rgba(210,220,225,.7)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(0, 6); ctx.moveTo(-6, 0); ctx.lineTo(6, 0); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = '#232a2e'; ctx.fillRect(-r * .4, -r * .95, r * .8, 4); ctx.fillRect(-r * .4, r * .95 - 4, r * .8, 4);
+    ctx.fillStyle = '#14181a'; circle(r * .2, -r * .95 + 2, 3.6); ctx.fill(); circle(r * .2, r * .95 - 2, 3.6); ctx.fill();
+    ctx.fillStyle = dg ? '#4a2226' : '#3a4248'; ctx.beginPath(); ctx.ellipse(0, 0, r * 1.25, r * .58, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.65)'; ctx.lineWidth = 1.8; ctx.stroke();
+    ctx.fillStyle = dg ? 'rgba(255,120,70,.7)' : 'rgba(95,208,255,.55)'; ctx.fillRect(-r * .5, -1.3, r * .9, 2.6);
+    ctx.fillStyle = dg ? 'rgba(255,175,95,.8)' : 'rgba(120,210,255,.75)'; ctx.beginPath(); ctx.ellipse(r * .75, 0, r * .45, r * .36, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.fillStyle = 'rgba(205,215,220,.10)'; circle(0, 0, r * 2); ctx.fill();
+    ctx.save(); ctx.rotate(tm * 16); ctx.strokeStyle = 'rgba(225,232,235,.55)'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(-r * 2, 0); ctx.lineTo(r * 2, 0); ctx.moveTo(0, -r * 2); ctx.lineTo(0, r * 2); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = '#161a1c'; circle(0, 0, 3.2); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawShot(s) {
+    const a = s.a || 0;
+    if (s.type === 'arrow') {
+      ctx.strokeStyle = '#ffe9a0'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(s.x - Math.cos(a) * 9, s.y - Math.sin(a) * 9); ctx.lineTo(s.x + Math.cos(a) * 4, s.y + Math.sin(a) * 4); ctx.stroke();
+    } else if (s.type === 'cannon') {
+      ctx.fillStyle = '#1d2118'; circle(s.x, s.y, 5); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.35)'; circle(s.x - 1.6, s.y - 1.6, 1.6); ctx.fill();
+    } else if (s.type === 'frost') {
+      ctx.fillStyle = 'rgba(94,200,255,.35)'; circle(s.x, s.y, 8); ctx.fill();
+      ctx.fillStyle = '#dff4ff'; circle(s.x, s.y, 3.6); ctx.fill();
+    } else if (s.type === 'sniper') {
+      ctx.strokeStyle = 'rgba(255,248,215,.85)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(s.x - Math.cos(a) * 34, s.y - Math.sin(a) * 34); ctx.lineTo(s.x, s.y); ctx.stroke();
+    } else if (s.type === 'flame') {
+      const fl = performance.now() / 70;
+      ctx.fillStyle = 'rgba(255,120,40,.4)'; circle(s.x, s.y, 9 + Math.sin(fl) * 1.5); ctx.fill();
+      ctx.fillStyle = '#ffb347'; circle(s.x, s.y, 5); ctx.fill();
+      ctx.fillStyle = '#fff1b0'; circle(s.x, s.y, 2.4); ctx.fill();
+    } else if (s.type === 'zrk') {
+      ctx.strokeStyle = 'rgba(220,220,210,.35)'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(s.x - Math.cos(a) * 22, s.y - Math.sin(a) * 22); ctx.lineTo(s.x - Math.cos(a) * 6, s.y - Math.sin(a) * 6); ctx.stroke();
+      ctx.strokeStyle = '#d9dccb'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(s.x - Math.cos(a) * 6, s.y - Math.sin(a) * 6); ctx.lineTo(s.x + Math.cos(a) * 6, s.y + Math.sin(a) * 6); ctx.stroke();
+      ctx.fillStyle = '#c8d36b'; circle(s.x + Math.cos(a) * 7, s.y + Math.sin(a) * 7, 2.6); ctx.fill();
+      ctx.fillStyle = '#ffb15a'; circle(s.x - Math.cos(a) * 7, s.y - Math.sin(a) * 7, 2.6); ctx.fill();
+    } else if (s.type === 'toxic') {
+      ctx.fillStyle = 'rgba(139,212,80,.35)'; circle(s.x, s.y, 8); ctx.fill();
+      ctx.fillStyle = s.col; circle(s.x, s.y, 4.5); ctx.fill();
+      ctx.fillStyle = 'rgba(235,255,200,.85)'; circle(s.x - 1.2, s.y - 1.2, 1.4); ctx.fill();
+    } else {
+      ctx.strokeStyle = 'rgba(230,235,240,.5)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(s.x - Math.cos(a) * 16, s.y - Math.sin(a) * 16); ctx.lineTo(s.x - Math.cos(a) * 5, s.y - Math.sin(a) * 5); ctx.stroke();
+      ctx.strokeStyle = '#c9d0d4'; ctx.lineWidth = 3.2;
+      ctx.beginPath(); ctx.moveTo(s.x - Math.cos(a) * 5, s.y - Math.sin(a) * 5); ctx.lineTo(s.x + Math.cos(a) * 5, s.y + Math.sin(a) * 5); ctx.stroke();
+      ctx.fillStyle = '#ffb15a'; circle(s.x - Math.cos(a) * 6, s.y - Math.sin(a) * 6, 2.2); ctx.fill();
+    }
+  }
+
+  function drawFlask(x, y, size, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha; ctx.translate(x, y); ctx.scale(size / 24, size / 24); ctx.translate(-12, -12);
+    ctx.fillStyle = '#5fe3be'; ctx.fill(FL_LIQ);
+    ctx.strokeStyle = '#e6fff6'; ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke(FL_GLASS);
+    ctx.restore();
+  }
+
+  function drawZone(x, y, r, alpha, from) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'rgba(255,154,60,.16)'; circle(x, y, r); ctx.fill();
+    ctx.strokeStyle = '#ff9a3c'; ctx.lineWidth = 2; ctx.setLineDash([6, 5]);
+    circle(x, y, r); ctx.stroke();
+    if (from) { ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(x, y); ctx.stroke(); }
+    ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x + 7, y); ctx.moveTo(x, y - 7); ctx.lineTo(x, y + 7); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawBar(e, off) {
+    const d = ENEMY[e.type], bw = d.r * 2 + 4, bx = e.x - bw / 2, by = e.y - off;
+    ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(bx, by, bw, 4);
+    ctx.fillStyle = e.hp / e.max > .5 ? '#6fcf97' : e.hp / e.max > .25 ? '#e2b04b' : '#e0674f';
+    ctx.fillRect(bx, by, bw * Math.max(0, e.hp / e.max), 4);
+  }
+
+  function draw() {
+    const tm = performance.now() / 1000;
+    ctx.drawImage(terrain, 0, 0);
+    drawAnomalies(tm);
+
+    // входы врага и наши базы
+    const pulse = .5 + .5 * Math.sin(tm * 2), gc = LV.faction === 'dolg' ? '255,110,80' : '95,208,255';
+    for (const gr of LV.gates) {
+      const y0 = (gr - 1) * T;
+      ctx.fillStyle = '#0d1012'; ctx.fillRect(0, y0, 14, 3 * T);
+      ctx.fillStyle = 'rgba(' + gc + ',' + (.35 + .3 * pulse) + ')'; ctx.fillRect(12, y0, 2, 3 * T);
+      const gl = ctx.createLinearGradient(14, 0, 60, 0);
+      gl.addColorStop(0, 'rgba(' + gc + ',' + (.25 * pulse + .08) + ')'); gl.addColorStop(1, 'rgba(' + gc + ',0)');
+      ctx.fillStyle = gl; ctx.fillRect(14, y0, 46, 3 * T);
+    }
+    for (const br of LV.bases) {
+      const y0 = (br - 1) * T;
+      ctx.fillStyle = '#4b5254'; ctx.fillRect(W - 16, y0, 16, 3 * T);
+      for (let i = 0; i < 6; i++) { ctx.fillStyle = i % 2 ? '#d9b73f' : '#23282a'; ctx.fillRect(W - 16, y0 + i * 20, 16, 6); ctx.fillStyle = '#5d6567'; ctx.fillRect(W - 16, y0 + i * 20 + 6, 16, 14); }
+      ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 1; ctx.strokeRect(W - 15.5, y0 + .5, 15, 3 * T - 1);
+    }
+
+    for (const t of S.towers) if (t.aim && t !== S.sel) drawZone(t.aim.x, t.aim.y, ZSIZES[t.zi], .3, null);
+
+    const h = S.hover;
+    if (h && S.build && !S.over && !S.aiming) {
+      const sz = sizeOf(S.build), ok = fits(h.c, h.r, sz);
+      ctx.fillStyle = ok ? 'rgba(111,207,151,.35)' : 'rgba(224,103,79,.4)'; ctx.fillRect(h.c * T, h.r * T, sz * T, sz * T);
+      ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 1.5;
+      circle((h.c + sz / 2) * T, (h.r + sz / 2) * T, DEFS[S.build].range); ctx.stroke();
+    }
+    if (S.sel) {
+      const st = stats(S.sel);
+      ctx.fillStyle = 'rgba(255,255,255,.08)'; circle(S.sel.x, S.sel.y, st.range); ctx.fill();
+      ctx.strokeStyle = '#e2b04b'; ctx.lineWidth = 2; circle(S.sel.x, S.sel.y, st.range); ctx.stroke();
+      if (S.sel.aim) drawZone(S.sel.aim.x, S.sel.aim.y, ZSIZES[S.sel.zi], 1, S.sel);
+      if (S.aiming && S.mouse) drawZone(S.mouse.x, S.mouse.y, ZSIZES[S.sel.zi], .85, null);
+    }
+
+    S.towers.forEach(drawTower);
+
+    for (const e of S.enemies) if (!e.air) { drawEnemy(e); drawBar(e, ENEMY[e.type].r + 9); }
+    for (const s of S.shots) drawShot(s);
+    for (const e of S.enemies) if (e.air) { drawHeli(e); drawBar(e, 34); }
+    for (const f of S.fx) {
+      const k = f.t / f.life;
+      if (f.kind === 'flask') { drawFlask(f.x, f.y - 8 - 26 * k, 16, 1 - k * k); continue; }
+      ctx.globalAlpha = 1 - k;
+      if (f.fill) { ctx.fillStyle = 'rgba(255,150,60,.35)'; circle(f.x, f.y, f.r * (.4 + .6 * k)); ctx.fill(); }
+      ctx.strokeStyle = f.col; ctx.lineWidth = 3;
+      circle(f.x, f.y, f.r * (.4 + .6 * k)); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    if (S.paused && !S.over) {
+      ctx.fillStyle = 'rgba(14,16,17,.6)'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#e9efe7'; ctx.font = '400 44px "Russo One", sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('ПАУЗА', W / 2, H / 2 + 14);
+    }
+  }
+
+  /* ---------- Интерфейс ---------- */
+  let msgTimer = 0;
+  function msg(t) {
+    $('msg').textContent = t;
+    $('m-msg').textContent = t;
+    clearTimeout(msgTimer);
+    if (t) msgTimer = setTimeout(() => { $('msg').textContent = ''; $('m-msg').textContent = ''; }, 3800);
+  }
+
+  function buildShelf() {
+    const box = $('towers');
+    Object.entries(DEFS).forEach(([k, d], i) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'tbtn'; b.id = 'tb-' + k; b.dataset.type = k;
+      b.setAttribute('aria-pressed', 'false');
+      b.innerHTML = '<span class="tn"><i class="dot" style="background:' + d.color + '"></i><span>' + d.name +
+        ' <small>' + (i + 1) + '</small></span></span><span class="tc">' + d.cost + '</span>' +
+        '<span class="td">' + d.desc + '</span><span class="tl">Закрыта. Откройте в лаборатории.</span>';
+      b.addEventListener('click', () => {
+        if (!unlocked(k)) { msg('Башня «' + d.name + '» закрыта. Откройте её в лаборатории.'); openMenu(); return; }
+        setBuild(S.build === k ? null : k);
+      });
+      box.appendChild(b);
+    });
+  }
+
+  function setBuild(k) { S.build = k; S.sel = null; S.aiming = false; refreshAll(); }
+
+  function refreshShelf() {
+    document.querySelectorAll('.tbtn').forEach(b => {
+      const k = b.dataset.type, un = unlocked(k);
+      b.setAttribute('aria-pressed', String(S.build === k));
+      b.classList.toggle('locked', !un);
+      b.classList.toggle('poor', un && S.gold < DEFS[k].cost);
+      b.querySelector('.td').hidden = !un;
+      b.querySelector('.tl').hidden = un;
+    });
+  }
+
+  function refreshInfo() {
+    const t = S.sel;
+    const key = t
+      ? ['t', t.type, t.c, t.r, t.lvl, t.aim ? 1 : 0, t.zi, S.aiming ? 1 : 0, t.lvl < maxLvl() && S.gold >= upCost(t) ? 1 : 0, S.res.size].join()
+      : S.build ? 'b' + S.build : 'n';
+    if (key === infoKey) return;
+    infoKey = key;
+    const box = $('info');
+    if (t) {
+      const d = DEFS[t.type], st = stats(t), ml = maxLvl();
+      const extra = d.splash ? ', радиус взрыва ' + Math.round(st.splash) + (d.hitAir ? ', по воздуху без штрафа' : '')
+        : d.slow ? ', замедление до ' + Math.round(st.slow * 100) + '%'
+        : d.poison ? ', яд ' + Math.round(st.poison) + ' урона в секунду, ' + st.poisonT + ' с'
+        : d.burn ? ', горение ' + Math.round(st.burn) + ' урона в секунду, ' + st.burnT.toFixed(1) + ' с'
+        : d.airOnly ? ', только воздушные цели' : '';
+      const up = t.lvl < ml ? upCost(t) : null;
+      const zone = S.aiming ? 'Нажмите на карте точку, куда башня должна стрелять.'
+        : t.aim ? 'Зона обстрела: задана, размер ' + ZNAMES[t.zi] + '.' : 'Зона обстрела: вся дальность башни.';
+      box.innerHTML = '<div class="txt"><strong>' + d.name + '</strong>, уровень ' + t.lvl + ' из ' + ml +
+        '<small>Урон ' + Math.round(st.dmg) + ', дальность ' + Math.round(st.range) + ', выстрел раз в ' + st.rate.toFixed(2) + ' с' + extra + (st.pierce ? ', игнорирует броню' : '') + '.</small>' +
+        '<small class="zone">' + zone + '</small></div>' +
+        '<div class="acts">' +
+        (up !== null
+          ? '<button class="btn primary' + (S.gold < up ? ' poor' : '') + '" type="button" data-act="up">Улучшить за ' + up + '</button>'
+          : '<button class="btn" type="button" disabled>' + (ml < 5 ? 'Предел ' + ml + ' ур. (лаборатория: Инженерия)' : 'Максимальный уровень') + '</button>') +
+        '<button class="btn zone' + (S.aiming ? ' on' : '') + '" type="button" data-act="aim">' + (S.aiming ? 'Отменить выбор' : 'Выбрать зону') + '</button>' +
+        '<button class="btn" type="button" data-act="zsize">Размер зоны: ' + ZNAMES[t.zi] + '</button>' +
+        (t.aim ? '<button class="btn" type="button" data-act="clear">Сбросить зону</button>' : '') +
+        '<button class="btn" type="button" data-act="sell">Продать за ' + sellVal(t) + '</button></div>';
+    } else if (S.build) {
+      const d = DEFS[S.build];
+      box.innerHTML = '<div class="txt"><strong>' + d.name + '</strong>, цена ' + d.cost +
+        '<small>' + d.desc + (d.size ? ' Нужно ' + d.size + '×' + d.size + ' свободных клетки (нажатая клетка — левый верхний угол).' : ' Нажмите на свободную клетку рядом с дорогой.') + ' Урон ' + d.dmg + (d.poison ? ' + яд ' + d.poison + '/с' : '') + (d.burn ? ' + горение ' + d.burn + '/с' : '') + ', дальность ' + d.range + '.</small></div>';
+    } else {
+      box.innerHTML = '<div class="txt"><strong>Начните с Пулемёта</strong>' +
+        '<small>Число башен ограничено (счётчик в шапке): лимит растёт в лаборатории, ветка «Логистика». За убитых врагов вы получаете колбочки и тратите их там же (значок атома в углу карты, клавиша T). У Стражей, вертолётов и боссов есть броня: слабый урон по ним режется, яд броню игнорирует. ' + (LV.faction === 'dolg' ? 'Медики Долга' : 'Жрецы Монолита') + ' лечат соседей. Вертолёты прилетают с ' + (LV.id === 2 ? 6 : 10) + '-й волны: обычные башни бьют их с уроном ÷2,5, зенитка в полную силу.</small></div>';
+    }
+  }
+
+  function refreshButtons() {
+    const s = $('start');
+    s.disabled = S.running || !!S.over;
+    s.textContent = S.running ? 'Волна ' + S.wave + ' идёт…' : 'Запустить волну ' + Math.min(S.wave + 1, MAX_WAVE);
+    $('pause').textContent = S.paused ? 'Продолжить' : 'Пауза';
+    $('speed').textContent = 'Скорость ×' + S.speed;
+    tKey = '';
+  }
+
+  /* ---------- Лаборатория: граф древа изучения ---------- */
+  const nodeEls = {}, edges = [];
+  let stageW = 0, stageH = 0, zoom = 1;
+
+  function buildTree() {
+    const stage = $('stage'), svg = $('edges');
+    const PAD = 20, NW = 150, NH = 98, CW = 162, PITCH = 118, Y_ROOT = 14, Y_HUB = 118, Y_BT = 206, Y_N0 = 266;
+    let col = 0;
+    TREE.forEach(g => {
+      g.branches.forEach(b => { b.cx = PAD + col * CW + CW / 2; col++; });
+      g.x = (g.branches[0].cx + g.branches[g.branches.length - 1].cx) / 2;
+    });
+    stageW = PAD * 2 + col * CW;
+    stageH = Y_N0 + 5 * PITCH + NH + 24;
+    const rootX = stageW / 2;
+    stage.style.width = stageW + 'px'; stage.style.height = stageH + 'px';
+    svg.setAttribute('width', stageW); svg.setAttribute('height', stageH);
+    svg.setAttribute('viewBox', '0 0 ' + stageW + ' ' + stageH);
+    const place = (cls, x, y, w, h, html) => {
+      const d = document.createElement('div');
+      d.className = 'tx ' + cls;
+      d.style.cssText = 'left:' + (x - w / 2) + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px';
+      d.innerHTML = html; stage.appendChild(d); return d;
+    };
+    const edge = (x1, y1, x2, y2, color, fixed, node) => {
+      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'), m = (y1 + y2) / 2;
+      p.setAttribute('d', x1 === x2 ? 'M' + x1 + ' ' + y1 + 'V' + y2 : 'M' + x1 + ' ' + y1 + 'V' + m + 'H' + x2 + 'V' + y2);
+      p.setAttribute('class', 'e'); svg.appendChild(p);
+      edges.push({ el: p, color, fixed, node });
+    };
+    place('root', rootX, Y_ROOT, 200, 64, 'Штаб блокпоста<small>Начало: открыт Пулемёт</small>');
+    TREE.forEach(g => {
+      const hub = place('hub', g.x, Y_HUB, 170, 52, g.title);
+      hub.style.borderColor = g.color; hub.style.color = g.color;
+      edge(rootX, Y_ROOT + 64, g.x, Y_HUB, g.color, true);
+      g.branches.forEach(b => {
+        const ch = place('btitle', b.cx, Y_BT, 156, 34, b.title);
+        ch.style.borderColor = b.color; ch.style.color = b.color;
+        edge(g.x, Y_HUB + 52, b.cx, Y_BT, b.color, true);
+        b.nodes.forEach((n, i) => {
+          const y = Y_N0 + i * PITCH;
+          const btn = document.createElement('button');
+          btn.type = 'button'; btn.id = 'n-' + n.id;
+          btn.style.cssText = 'left:' + (b.cx - NW / 2) + 'px;top:' + y + 'px;width:' + NW + 'px;height:' + NH + 'px';
+          btn.innerHTML = '<span class="nm">' + n.name + '</span><span class="nc"></span><span class="nd">' + n.desc + '</span>';
+          btn.addEventListener('click', () => research(n));
+          stage.appendChild(btn); nodeEls[n.id] = btn;
+          edge(b.cx, i ? y - PITCH + NH : Y_BT + 34, b.cx, y, b.color, false, n);
+        });
+      });
+    });
+    setZoom(.8);
+  }
+
+  function setZoom(z) {
+    zoom = clamp(z, .4, 1.2);
+    $('stage').style.transform = 'scale(' + zoom + ')';
+    const sz = $('sizer');
+    sz.style.width = Math.ceil(stageW * zoom) + 'px'; sz.style.height = Math.ceil(stageH * zoom) + 'px';
+  }
+  function fitZoom() {
+    const wr = $('treewrap');
+    setZoom(clamp((wr.clientWidth - 6) / stageW, .55, 1));
+    wr.scrollLeft = Math.max(0, (stageW * zoom - wr.clientWidth) / 2);
+    wr.scrollTop = 0;
+  }
+  function openMenu() {
+    S.menu = true; S.aiming = false;
+    $('modal').hidden = false;
+    fitZoom();
+    $('m-close').focus();
+    refreshAll();
+  }
+  function closeMenu() { S.menu = false; $('modal').hidden = true; cv.focus({ preventScroll: true }); refreshAll(); }
+
+  function research(n) {
+    if (has(n.id)) return;
+    if (n.req && !has(n.req)) { msg('Сначала изучите: ' + NODE[n.req].name + '.'); return; }
+    if (S.flasks + 1e-9 < n.cost) { msg('Не хватает колбочек: нужно ' + n.cost + ', есть ' + Math.floor(S.flasks) + '.'); return; }
+    S.flasks -= n.cost;
+    S.res.add(n.id);
+    if (n.id === 'eng1') S.lives += 5;
+    msg('Изучено: ' + n.name + '.');
+    Sfx.play('research');
+    refreshAll();
+  }
+
+  function refreshTree() {
+    const fl = Math.floor(S.flasks + 1e-9);
+    let avail = 0;
+    const st = {};
+    for (const n of ALL) {
+      const done = has(n.id), open = !done && (!n.req || has(n.req)), poor = open && fl < n.cost;
+      const cls = done ? 'done' : open ? (poor ? 'open poor' : 'open') : 'locked';
+      st[n.id] = done ? 2 : open ? 1 : 0;
+      const b = nodeEls[n.id];
+      if (b.dataset.st !== cls) { b.dataset.st = cls; b.className = 'node ' + cls; b.querySelector('.nc').innerHTML = done ? '✓' : FLASK + n.cost; }
+      if (open && !poor) avail++;
+    }
+    for (const ed of edges) {
+      if (ed.fixed) { ed.el.setAttribute('class', 'e'); ed.el.style.stroke = ed.color; continue; }
+      const s = st[ed.node.id];
+      ed.el.setAttribute('class', 'e' + (s === 1 ? ' next' : ''));
+      ed.el.style.stroke = s === 2 ? ed.color : '';
+    }
+    const bd = $('sci-badge');
+    bd.hidden = !avail; bd.textContent = avail;
+    $('m-flask').textContent = fl;
+  }
+
+  function refreshHud() {
+    const set = (id, v) => { if (shown[id] !== v) { shown[id] = v; $(id).textContent = v; } };
+    const fl = Math.floor(S.flasks + 1e-9), lim = towerLimit();
+    set('v-lives', String(S.lives));
+    set('v-gold', String(S.gold));
+    set('v-flask', String(fl));
+    set('v-towers', S.towers.length + ' / ' + lim);
+    set('v-wave', S.wave + ' / ' + MAX_WAVE);
+    $('st-lives').classList.toggle('low', S.lives <= 5);
+    $('st-towers').classList.toggle('full', S.towers.length >= lim);
+    const sig = S.gold + '|' + fl + '|' + S.res.size;
+    if (shown.sig !== sig) { shown.sig = sig; refreshShelf(); refreshInfo(); refreshTree(); }
+  }
+
+  function refreshAll() { refreshHud(); refreshShelf(); refreshInfo(); refreshTree(); refreshButtons(); }
+
+  $('z-in').addEventListener('click', () => setZoom(zoom + .12));
+  $('z-out').addEventListener('click', () => setZoom(zoom - .12));
+  $('z-fit').addEventListener('click', fitZoom);
+  (() => {
+    const wr = $('treewrap');
+    let dn = null;
+    wr.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      dn = { x: e.clientX, y: e.clientY, sl: wr.scrollLeft, st: wr.scrollTop };
+      wr.classList.add('drag');
+      try { wr.setPointerCapture(e.pointerId); } catch (err) { /* не критично */ }
+    });
+    wr.addEventListener('pointermove', e => {
+      if (!dn) return;
+      wr.scrollLeft = dn.sl - (e.clientX - dn.x); wr.scrollTop = dn.st - (e.clientY - dn.y);
+    });
+    const stop = () => { dn = null; wr.classList.remove('drag'); };
+    wr.addEventListener('pointerup', stop); wr.addEventListener('pointercancel', stop);
+  })();
+
+  /* ---------- Ввод ---------- */
+  function pointAt(ev) {
+    const r = cv.getBoundingClientRect();
+    return { x: (ev.clientX - r.left) * W / r.width, y: (ev.clientY - r.top) * H / r.height };
+  }
+  function cellOf(p) {
+    const c = Math.floor(p.x / T), r = Math.floor(p.y / T);
+    return (c < 0 || r < 0 || c >= COLS || r >= ROWS) ? null : { c, r };
+  }
+
+  cv.addEventListener('pointermove', e => { S.mouse = pointAt(e); S.hover = cellOf(S.mouse); });
+  cv.addEventListener('pointerleave', () => { S.hover = null; S.mouse = null; });
+  cv.addEventListener('click', e => {
+    const p = pointAt(e), cell = cellOf(p);
+    S.mouse = p; S.hover = cell;
+    if (!cell || S.over) return;
+    if (S.aiming && S.sel) {
+      S.sel.aim = { x: p.x, y: p.y };
+      S.aiming = false;
+      msg('Зона обстрела задана. Башня стреляет только по врагам внутри неё.');
+      refreshAll();
+      return;
+    }
+    const existing = towerAt(cell);
+    if (existing) { S.sel = existing; S.build = null; S.aiming = false; refreshAll(); return; }
+    if (S.build) {
+      const d = DEFS[S.build], sz = d.size || 1, ks = keysOf(cell.c, cell.r, sz);
+      if (cell.c + sz > COLS || cell.r + sz > ROWS) { msg('Башня не помещается: нужно ' + sz + '×' + sz + ' клетки.'); return; }
+      if (ks.some(k => pathCells.has(k))) { msg('На дороге строить нельзя.'); return; }
+      if (ks.some(k => anomCells.has(k))) { msg('Аномальная зона: строить нельзя.'); return; }
+      if (ks.some(k => S.occ.has(k))) { msg('Клетки заняты: нужно ' + sz + '×' + sz + ' свободных.'); return; }
+      if (S.towers.length >= towerLimit()) { msg('Лимит башен: ' + towerLimit() + '. Расширьте блокпост в лаборатории (Логистика) или продайте башню.'); return; }
+      if (S.gold < d.cost) { msg('Не хватает золота: нужно ' + d.cost + '.'); return; }
+      S.gold -= d.cost;
+      ks.forEach(k => S.occ.add(k));
+      Sfx.play('build');
+      S.towers.push({ c: cell.c, r: cell.r, x: (cell.c + sz / 2) * T, y: (cell.r + sz / 2) * T, type: S.build, lvl: 1, cd: 0, angle: -Math.PI / 2, spent: d.cost, aim: null, zi: 1 });
+      refreshAll();
+    } else if (S.sel) { S.sel = null; S.aiming = false; refreshAll(); }
+  });
+
+  $('info').addEventListener('click', e => {
+    const act = e.target.closest('[data-act]');
+    if (!act || !S.sel) return;
+    const t = S.sel, a = act.dataset.act;
+    if (a === 'up') {
+      const c = upCost(t);
+      if (t.lvl >= maxLvl()) return;
+      if (S.gold < c) { msg('Для улучшения нужно ' + c + ' золота.'); return; }
+      S.gold -= c; t.spent += c; t.lvl++;
+    } else if (a === 'sell') {
+      S.gold += sellVal(t);
+      S.towers = S.towers.filter(x => x !== t);
+      keysOf(t.c, t.r, sizeOf(t.type)).forEach(k => S.occ.delete(k));
+      S.sel = null; S.aiming = false;
+    } else if (a === 'aim') {
+      S.aiming = !S.aiming;
+    } else if (a === 'zsize') {
+      t.zi = (t.zi + 1) % ZSIZES.length;
+    } else if (a === 'clear') {
+      t.aim = null; S.aiming = false;
+    }
+    refreshAll();
+  });
+
+  $('start').addEventListener('click', startWave);
+  $('pause').addEventListener('click', () => { if (!S.over) { S.paused = !S.paused; refreshButtons(); } });
+  $('speed').addEventListener('click', () => { S.speed = S.speed % 3 + 1; refreshButtons(); });
+  $('restart').addEventListener('click', () => newGame());
+  $('ov-menu').addEventListener('click', () => openHome('main'));
+  $('menu-btn').addEventListener('click', () => openHome('main'));
+  $('sci').addEventListener('click', () => openMenu());
+  $('m-close').addEventListener('click', closeMenu);
+  $('modal').addEventListener('click', e => { if (e.target === $('modal')) closeMenu(); });
+
+  document.addEventListener('keydown', e => {
+    if (homeOpen) { if (e.key === 'Escape') homeEsc(); return; }
+    if (e.key === 'Escape') {
+      if (S.menu) { closeMenu(); return; }
+      if (S.build || S.sel || S.aiming) { S.build = null; S.sel = null; S.aiming = false; refreshAll(); }
+      else openHome('main');
+    } else if (e.code === 'KeyT') {
+      if (S.menu) closeMenu(); else openMenu();
+    } else if (S.menu) {
+      return;
+    } else if (e.key >= '1' && e.key <= '8' && Object.keys(DEFS)[+e.key - 1]) {
+      const k = Object.keys(DEFS)[+e.key - 1];
+      if (!unlocked(k)) { msg('Башня «' + DEFS[k].name + '» закрыта. Откройте её в лаборатории (T).'); return; }
+      setBuild(S.build === k ? null : k);
+    } else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); startWave(); }
+  });
+
+  /* ---------- Рация (диалоги) ---------- */
+  const LINES = {
+    pre: ['Замечен противник. Расчётное время прибытия: 5 минут.', 'Они стягивают крупные силы, будьте готовы.', 'Разбили раз — разобьём и второй.',
+      'Сканеры фиксируют движение у входа. Занимайте позиции.', 'Патроны пересчитайте заранее. Потом будет некогда.'],
+    post: ['Как с вилами на паровоз!', 'Это ещё не всё. Смотрите в оба.', 'Рано или поздно у них закончатся люди. А вот наши патроны — нет.',
+      'Отбились. Чините, что поломано, и готовьтесь к следующим.', 'Тихо. Слишком тихо. Не расслабляйтесь.']
+  };
+  const LINES_DOLG = {
+    pre: ['Долг идёт строем. Дисциплина у них железная.', 'С двух сторон, как и ждали. Следи за обеими базами.', 'У них поддержка военных. Не расслабляйся.'],
+    post: ['Отбились. Но Долг упрямый, он придёт снова.', 'Обе точки целы. Пока что.', 'Бывшие военные воюют по уставу. Значит, знают, где мы слабые.']
+  };
+  const LINES_MONO = {
+    pre: ['Ты слышишь? Это не ветер. Это они поют.', 'Фанатики идут от Радара. Береги патроны.', 'Монолит не торгуется и не отступает. Бей, пока не упадут.'],
+    post: ['Они не боятся смерти. Зря.', 'Барьер выдержал. Чини, что сломано, и жди следующих.', 'Голос в голове — это не приказ для нас. Продолжай.']
+  };
+  let dlgTimer = 0, lastLine = '';
+  function hideDlg() { clearTimeout(dlgTimer); $('dlg').hidden = true; }
+  function say(kind, text) {
+    if (inDemo) return;
+    const sp = (LV.faction === 'dolg' ? LINES_DOLG : LINES_MONO)[kind];
+    const pool = LINES[kind].concat(sp, sp).filter(t => t !== lastLine);
+    lastLine = text || pool[Math.floor(Math.random() * pool.length)];
+    $('dlg-t').textContent = lastLine;
+    $('dlg').hidden = false;
+    clearTimeout(dlgTimer);
+    dlgTimer = setTimeout(() => { $('dlg').hidden = true; }, 6500);
+  }
+
+  /* ---------- Прогресс уровней ---------- */
+  let PROG = { cleared: [], res: [] };
+  function cleanProg(d) {
+    const out = { cleared: [], res: [] };
+    if (d && Array.isArray(d.cleared)) out.cleared = [...new Set(d.cleared.map(Number).filter(n => LEVELS[n]))];
+    if (d && Array.isArray(d.res)) out.res = [...new Set(d.res.filter(id => typeof id === 'string' && NODE[id]))];
+    return out;
+  }
+  async function loadProgress() {
+    try { await Store.ready; PROG = cleanProg(await Store.getDoc('progress')); } catch (e) { /* остаётся пустой прогресс */ }
+  }
+  function recordWin() {
+    PROG = cleanProg({ cleared: PROG.cleared.concat([LV.id]), res: [] });
+    Store.put('progress', PROG).catch(() => { /* не критично */ });
+  }
+
+  /* ---------- Сохранения ---------- */
+  // Слоты лежат в личном хранилище зрителя (data/users/<id>/save-*), если оно доступно.
+  // Иначе партии хранятся в этом браузере (localStorage).
+  const SLOTS = [
+    { id: 'save-auto', name: 'Автосохранение', auto: true },
+    { id: 'save-1', name: 'Слот 1' },
+    { id: 'save-2', name: 'Слот 2' },
+    { id: 'save-3', name: 'Слот 3' }
+  ];
+  const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+  const Store = {
+    db: null, uid: null, mode: 'local', ready: null,
+    init() {
+      this.ready = (async () => {
+        try {
+          const c = window.claude;
+          if (!c || !c.use) return;
+          const [db, user] = await Promise.all([c.use('db'), c.use('user')]);
+          if (db && user) {
+            const id = await user.id();
+            if (id) { this.db = db; this.uid = id; this.mode = 'cloud'; }
+          }
+        } catch (e) { /* остаётся локальный режим */ }
+      })();
+      return this.ready;
+    },
+    col() { return this.db.collection('data/users/' + this.uid); },
+    async list() {
+      await this.ready;
+      const out = {};
+      if (this.mode === 'cloud') {
+        try {
+          const snap = await withTimeout(this.col().get(), 8000);
+          snap.docs.forEach(d => { if (d.exists && d.id.indexOf('save-') === 0) out[d.id] = JSON.parse(JSON.stringify(d.data())); });
+          return out;
+        } catch (e) { this.mode = 'local'; }
+      }
+      for (const sl of SLOTS) {
+        try { const v = localStorage.getItem('tdz-' + sl.id); if (v) out[sl.id] = JSON.parse(v); } catch (e) { /* пропускаем */ }
+      }
+      return out;
+    },
+    async getDoc(id) {
+      await this.ready;
+      if (this.mode === 'cloud') {
+        try { const d = await withTimeout(this.col().doc(id).get(), 8000); return d.exists ? JSON.parse(JSON.stringify(d.data())) : null; }
+        catch (e) { this.mode = 'local'; }
+      }
+      try { const v = localStorage.getItem('tdz-' + id); return v ? JSON.parse(v) : null; } catch (e) { return null; }
+    },
+    async put(id, data) {
+      await this.ready;
+      if (this.mode === 'cloud') {
+        try { await withTimeout(this.col().doc(id).set(data), 8000); return 'cloud'; }
+        catch (e) { this.mode = 'local'; }
+      }
+      localStorage.setItem('tdz-' + id, JSON.stringify(data));
+      return 'local';
+    },
+    async del(id) {
+      await this.ready;
+      if (this.mode === 'cloud') { try { await withTimeout(this.col().doc(id).delete(), 8000); } catch (e) { /* ниже уберём локальную копию */ } }
+      try { localStorage.removeItem('tdz-' + id); } catch (e) { /* нечего удалять */ }
+    }
+  };
+
+  function snapshot() {
+    return {
+      v: 2, lv: LV.id, t: new Date().toISOString(), wave: S.wave, lives: S.lives, gold: S.gold, flasks: S.flasks, speed: S.speed, res: [...S.res],
+      towers: S.towers.map(t => ({ type: t.type, c: t.c, r: t.r, lvl: t.lvl, spent: t.spent, zi: t.zi, aim: t.aim ? { x: Math.round(t.aim.x), y: Math.round(t.aim.y) } : null }))
+    };
+  }
+
+  // Загрузка с проверкой: из хранилища приходят чужие данные, поэтому всё приводится к допустимым значениям.
+  function applySave(d) {
+    switchLevel(LEVELS[+d.lv] ? +d.lv : 1);
+    reset();
+    const num = (v, a, b, def) => Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : def;
+    S.res = new Set((Array.isArray(d.res) ? d.res : []).filter(id => typeof id === 'string' && NODE[id]));
+    S.wave = Math.round(num(d.wave, 0, MAX_WAVE - 1, 0));
+    S.lives = Math.round(num(d.lives, 1, 99, 20));
+    S.gold = Math.round(num(d.gold, 0, 1e7, 150));
+    S.flasks = num(d.flasks, 0, 1e7, 0);
+    S.speed = [1, 2, 3].includes(+d.speed) ? +d.speed : 1;
+    (Array.isArray(d.towers) ? d.towers : []).forEach(t => {
+      if (!t || !DEFS[t.type] || S.towers.length >= towerLimit()) return;
+      const c = Math.round(+t.c), r = Math.round(+t.r), sz = sizeOf(t.type);
+      if (!fits(c, r, sz)) return;
+      keysOf(c, r, sz).forEach(k => S.occ.add(k));
+      const ax = t.aim ? +t.aim.x : NaN, ay = t.aim ? +t.aim.y : NaN;
+      S.towers.push({
+        c, r, x: (c + sz / 2) * T, y: (r + sz / 2) * T, type: t.type, lvl: Math.min(maxLvl(), Math.round(num(t.lvl, 1, 5, 1))), cd: 0, angle: -Math.PI / 2,
+        spent: num(t.spent, 0, 1e6, DEFS[t.type].cost), zi: [0, 1, 2].includes(+t.zi) ? +t.zi : 1,
+        aim: Number.isFinite(ax) && Number.isFinite(ay) ? { x: clamp(ax, 0, W), y: clamp(ay, 0, H) } : null
+      });
+    });
+    S.started = true;
+    refreshAll();
+  }
+
+  let autosaving = false;
+  function autosave() {
+    if (autosaving || !S.started) return;
+    autosaving = true;
+    Store.put('save-auto', snapshot()).catch(() => { /* не критично */ }).then(() => { autosaving = false; });
+  }
+
+  /* ---------- Главное меню ---------- */
+  const PANELS = ['main', 'saves', 'authors', 'levels', 'brief', 'chron', 'bye'];
+  let curPanel = 'main', svCache = {}, armTimer = 0;
+  const canSave = () => S.started && !S.running && !S.over;
+  const fmtDate = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+
+  const LV1_NOTE = 'Дорога от Радара, аномальные зоны. 25 волн.';
+  function disarm() { clearTimeout(armTimer); $('lv1-note').textContent = LV1_NOTE; $('lv-1').dataset.armed = ''; $('lv-2').dataset.armed = ''; }
+  function showPanel(name) {
+    curPanel = name;
+    PANELS.forEach(p => { $('hp-' + p).hidden = p !== name; });
+    if (name !== 'levels' && name !== 'brief') setScene(1);
+    if (name === 'saves') renderSaves();
+    if (name === 'levels') renderLevels();
+    const first = $('hp-' + name).querySelector('button:not([hidden])');
+    if (first) first.focus({ preventScroll: true });
+  }
+  function openHome(panel) {
+    homeOpen = true;
+    hideDlg();
+    $('home').hidden = false;
+    const inGame = S.started && !S.over;
+    $('h-continue').hidden = !inGame;
+    $('h-play').classList.toggle('primary', !inGame);
+    disarm();
+    showPanel(panel || 'main');
+  }
+  function closeHome() { homeOpen = false; $('home').hidden = true; cv.focus({ preventScroll: true }); }
+  function homeEsc() {
+    if (curPanel !== 'main') showPanel('main');
+    else if (S.started && !S.over) closeHome();
+  }
+  function newGame(id) {
+    id = LEVELS[id] ? id : LV.id;
+    hideDlg();
+    switchLevel(id);
+    reset();
+    S.started = true;
+    closeHome();
+  }
+  let briefId = 1;
+  function showBrief(id) {
+    briefId = id;
+    const lv = LEVELS[id];
+    $('brief-title').textContent = lv.title;
+    $('brief-sub').textContent = lv.place;
+    $('brief-text').textContent = lv.brief;
+    setScene(id);
+    showPanel('brief');
+  }
+  async function renderLevels() {
+    await Store.ready;
+    const open2 = PROG.cleared.includes(1);
+    $('lv-2').disabled = !open2;
+    $('lv2-title').textContent = open2 ? LEVELS[2].title : 'Уровень закрыт';
+    $('lv2-note').textContent = open2 ? 'Две базы, два входа, «Долг». 30 волн. Древо исследований начинается с нуля.' : 'Откроется после прохождения уровня 1.';
+  }
+
+  async function renderSaves() {
+    const list = $('sv-list'), hint = $('sv-hint'), where = $('sv-where');
+    $('sv-msg').textContent = '';
+    hint.textContent = !S.started ? 'Чтобы сохранить партию, сначала начните игру. Сохранять можно между волнами.'
+      : S.over ? 'Партия окончена, сохранять нечего.'
+      : S.running ? 'Идёт волна. Сохранение станет доступно, когда она закончится.'
+      : 'Сохраняйте партию в любой слот. Автосохранение обновляется после каждой волны.';
+    list.textContent = '';
+    const wait = document.createElement('p'); wait.className = 'hp-note'; wait.textContent = 'Загрузка…'; list.appendChild(wait);
+    svCache = await Store.list();
+    list.textContent = '';
+    for (const sl of SLOTS) {
+      const d = svCache[sl.id], row = document.createElement('div');
+      row.className = 'sv-row';
+      const info = document.createElement('div'); info.className = 'sv-info';
+      const nm = document.createElement('strong'); nm.textContent = sl.name;
+      const meta = document.createElement('small');
+      if (d) {
+        const nTow = Array.isArray(d.towers) ? d.towers.length : 0;
+        meta.textContent = (LEVELS[+d.lv] ? LEVELS[+d.lv].title : LEVELS[1].title) + ' · волн: ' + (Number(d.wave) || 0) + ' · башен ' + nTow + ' · золото ' + (Math.round(Number(d.gold)) || 0) + ' · ' + fmtDate(d.t);
+      } else meta.textContent = 'Пусто';
+      info.append(nm, meta);
+      const acts = document.createElement('div'); acts.className = 'sv-acts';
+      const mk = (label, act, extra) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn' + (extra ? ' ' + extra : ''); b.textContent = label; b.dataset.act = act; b.dataset.id = sl.id; return b;
+      };
+      if (d) acts.appendChild(mk('Загрузить', 'load', 'primary'));
+      if (!sl.auto) { const sv = mk('Сохранить', 'save'); sv.disabled = !canSave(); acts.appendChild(sv); }
+      if (d) acts.appendChild(mk('Удалить', 'del'));
+      row.append(info, acts);
+      list.appendChild(row);
+    }
+    where.textContent = Store.mode === 'cloud'
+      ? 'Сохранения хранятся в вашем аккаунте и доступны с любого устройства.'
+      : 'Сохранения хранятся только в этом браузере: личное хранилище сейчас недоступно.';
+  }
+
+  $('sv-list').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-act]');
+    if (!b || b.disabled) return;
+    const id = b.dataset.id, act = b.dataset.act, out = $('sv-msg');
+    try {
+      if (act === 'load') {
+        const d = svCache[id];
+        if (!d) return;
+        applySave(d);
+        closeHome();
+        msg('Партия загружена: пройдено волн ' + S.wave + '. Запускайте следующую.');
+      } else if (act === 'save') {
+        if (!canSave()) { out.textContent = 'Сохранять можно между волнами.'; return; }
+        const where = await Store.put(id, snapshot());
+        await renderSaves();
+        out.textContent = where === 'cloud' ? 'Сохранено в вашем аккаунте.' : 'Сохранено в этом браузере.';
+      } else if (act === 'del') {
+        await Store.del(id);
+        renderSaves();
+      }
+    } catch (err) {
+      out.textContent = 'Не удалось выполнить действие: хранилище недоступно.';
+    }
+  });
+  $('h-continue').addEventListener('click', closeHome);
+  $('h-play').addEventListener('click', () => { disarm(); showPanel('levels'); });
+  [1, 2].forEach(id => $('lv-' + id).addEventListener('click', () => {
+    const btn = $('lv-' + id), note = $('lv' + id + '-note');
+    const inProgress = S.started && !S.over && (S.wave > 0 || S.towers.length > 0);
+    if (inProgress && btn.dataset.armed !== '1') {
+      disarm();
+      btn.dataset.armed = '1';
+      note.textContent = 'Нажмите ещё раз: текущая партия будет потеряна.';
+      armTimer = setTimeout(() => { disarm(); renderLevels(); }, 4000);
+      return;
+    }
+    disarm();
+    showBrief(id);
+  }));
+  [1, 2].forEach(id => { const b = $('lv-' + id); b.addEventListener('mouseenter', () => setScene(id)); b.addEventListener('focus', () => setScene(id)); });
+  $('lv-1').parentElement.addEventListener('mouseleave', () => setScene(briefId));
+  $('brief-go').addEventListener('click', () => newGame(briefId));
+  $('brief-back').addEventListener('click', () => showPanel('levels'));
+  $('h-chron').addEventListener('click', () => showPanel('chron'));
+  $('h-saves').addEventListener('click', () => showPanel('saves'));
+  $('h-authors').addEventListener('click', () => showPanel('authors'));
+  $('h-exit').addEventListener('click', () => showPanel('bye'));
+  document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', () => showPanel('main')));
+
+  /* ---------- Звуки (синтез, без файлов) ---------- */
+  const Sfx = {
+    c: null, master: null, noiseBuf: null, on: true, vol: .6, last: {}, loop: null, samples: {},
+    GAP: { arrow: 45, death: 40, cannon: 80, flame: 90, toxic: 90, frost: 70, aa: 70, boom: 70, ui: 40 },
+    load() { try { const o = JSON.parse(localStorage.getItem('tdz-snd') || 'null'); if (o) { this.on = o.on !== false; this.vol = Math.min(1, Math.max(0, +o.vol)); if (!Number.isFinite(this.vol)) this.vol = .6; } } catch (e) { /* значения по умолчанию */ } },
+    save() { try { localStorage.setItem('tdz-snd', JSON.stringify({ on: this.on, vol: this.vol })); } catch (e) { /* не критично */ } },
+    apply() { if (this.master) this.master.gain.value = this.on ? this.vol : 0; },
+    init() {
+      if (this.c) { if (this.c.state === 'suspended') this.c.resume().catch(() => { /* ждём следующего клика */ }); return; }
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.c = new AC(); this.master = this.c.createGain(); this.apply(); this.master.connect(this.c.destination);
+        const n = this.c.sampleRate; this.noiseBuf = this.c.createBuffer(1, n, n);
+        const d = this.noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      } catch (e) { this.c = null; }
+    },
+    tone(type, f0, f1, dur, vol, delay) {
+      const c = this.c, t = c.currentTime + (delay || 0), o = c.createOscillator(), g = c.createGain();
+      o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+      g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .006); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+      o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur + .02);
+    },
+    noise(dur, vol, type, f0, f1, delay, q) {
+      const c = this.c, t = c.currentTime + (delay || 0), s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      s.buffer = this.noiseBuf; f.type = type; f.Q.value = q || 1;
+      f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+      s.connect(f); f.connect(g); g.connect(this.master); s.start(t, Math.random() * .4); s.stop(t + dur + .02);
+    },
+    syn: {
+      arrow() { this.noise(.05, .16, 'bandpass', 2400, 900, 0, 1.2); this.tone('square', 190, 80, .05, .07); },
+      cannon() { this.tone('sine', 130, 40, .28, .38); this.noise(.2, .2, 'lowpass', 700, 150); },
+      frost() { this.tone('sawtooth', 1300, 320, .14, .09); this.tone('sine', 1900, 1500, .1, .06, .02); },
+      toxic() { this.noise(.2, .16, 'bandpass', 1400, 500, 0, .8); },
+      aa() { this.tone('square', 320, 150, .06, .08); this.tone('square', 320, 150, .06, .08, .07); },
+      sniper() { this.noise(.3, .5, 'lowpass', 3200, 260); this.tone('sine', 95, 38, .35, .4); this.noise(.04, .4, 'highpass', 5000, 3000); },
+      flame() { this.noise(.3, .2, 'lowpass', 500, 1400, 0, .7); },
+      zrk() { this.noise(.5, .26, 'bandpass', 350, 2200, 0, .9); this.tone('sawtooth', 80, 220, .45, .09); },
+      boom() { this.noise(.45, .42, 'lowpass', 500, 70); this.tone('sine', 90, 35, .4, .3); },
+      death() { this.tone('sine', 320, 80, .13, .16); this.noise(.07, .1, 'bandpass', 1200, 400); },
+      bigdeath() { this.noise(.6, .45, 'lowpass', 600, 60); this.tone('sine', 110, 30, .55, .35); },
+      leak() { this.tone('sawtooth', 110, 45, .35, .3); this.noise(.25, .2, 'lowpass', 300, 80); },
+      wave() { this.tone('square', 220, 218, .55, .07); this.tone('square', 277, 275, .55, .06); this.tone('sawtooth', 110, 108, .55, .05); },
+      win() { [523, 659, 784, 1047].forEach((f, i) => this.tone('triangle', f, f * .995, .4, .18, i * .13)); },
+      lose() { [392, 330, 262, 196].forEach((f, i) => this.tone('sawtooth', f, f * .97, .5, .12, i * .22)); this.noise(.8, .12, 'lowpass', 300, 60, .5); },
+      build() { this.tone('square', 420, 640, .09, .07); this.noise(.06, .1, 'bandpass', 800, 500); },
+      research() { this.tone('sine', 700, 700, .12, .1); this.tone('sine', 1050, 1050, .18, .1, .1); },
+      ui() { this.tone('square', 520, 380, .04, .04); }
+    },
+    play(name) {
+      if (inDemo || !this.c || !this.on || this.c.state !== 'running') return;
+      const now = performance.now();
+      if (now - (this.last[name] || 0) < (this.GAP[name] || 60)) return;
+      this.last[name] = now;
+      const f = this.syn[name];
+      if (f) f.call(this);
+    },
+    // Гул винта: идёт, пока в небе есть вертолёт.
+    heli(on) {
+      if (!this.c || !this.on || this.c.state !== 'running') on = false;
+      if (on && !this.loop) {
+        const c = this.c, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), lfo = c.createOscillator(), lg = c.createGain();
+        s.buffer = this.noiseBuf; s.loop = true; f.type = 'lowpass'; f.frequency.value = 260;
+        g.gain.value = .05; lfo.frequency.value = 13; lg.gain.value = .04; lfo.connect(lg); lg.connect(g.gain);
+        s.connect(f); f.connect(g); g.connect(this.master); s.start(); lfo.start();
+        this.loop = { s, lfo, g };
+      } else if (!on && this.loop) {
+        const l = this.loop; this.loop = null;
+        try { l.g.gain.setTargetAtTime(0, this.c.currentTime, .1); } catch (e) { /* уже остановлен */ }
+        setTimeout(() => { try { l.s.stop(); l.lfo.stop(); } catch (e) { /* уже остановлен */ } }, 600);
+      }
+    }
+  };
+  Sfx.load();
+  const sndUi = () => {
+    const t = 'Звук: ' + (Sfx.on ? 'вкл' : 'выкл');
+    $('snd').textContent = t; $('h-snd').textContent = t;
+    $('snd').setAttribute('aria-pressed', String(Sfx.on)); $('h-snd').setAttribute('aria-pressed', String(Sfx.on));
+    $('h-vol').value = Math.round(Sfx.vol * 100);
+  };
+  const toggleSnd = () => { Sfx.init(); Sfx.on = !Sfx.on; Sfx.apply(); Sfx.save(); sndUi(); if (!Sfx.on) Sfx.heli(false); };
+  $('snd').addEventListener('click', toggleSnd);
+  $('h-snd').addEventListener('click', toggleSnd);
+  $('h-vol').addEventListener('input', e => { Sfx.init(); Sfx.vol = +e.target.value / 100; if (Sfx.vol > 0) Sfx.on = true; Sfx.apply(); Sfx.save(); sndUi(); Sfx.play('ui'); });
+  ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => Sfx.init(), true));
+  document.addEventListener('click', e => { if (e.target.closest && e.target.closest('button')) Sfx.play('ui'); }, true);
+  sndUi();
+
+  /* ---------- Живые сцены за меню ---------- */
+  // Свой набор состояния на каждый уровень: игра при этом не трогается. Всё рисует тот же код, что и сама игра.
+  const grab = () => ({ LV, MAX_WAVE, centers, pathCells, anomCells, anomList, terrain, S, ctx });
+  const put = b => { LV = b.LV; MAX_WAVE = b.MAX_WAVE; centers = b.centers; pathCells = b.pathCells; anomCells = b.anomCells; anomList = b.anomList; terrain = b.terrain; S = b.S; ctx = b.ctx; };
+  const Demo = { cv: $('home-bg'), id: 1, b: {}, spawnT: 0, timer: 0, reduce: !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) };
+  Demo.ctx = Demo.cv.getContext('2d');
+  const DEMO_TOWERS = {
+    1: [['arrow', 6, 3, 2], ['cannon', 8, 5, 2], ['frost', 6, 6, 2], ['toxic', 8, 3, 3], ['sniper', 10, 1, 2], ['aa', 12, 2, 2], ['zrk', 12, 7, 2], ['flame', 14, 3, 2], ['arrow', 18, 6, 3]],
+    2: [['arrow', 5, 4, 2], ['sniper', 5, 8, 2], ['cannon', 9, 5, 3], ['frost', 13, 5, 2], ['toxic', 9, 10, 2], ['flame', 14, 10, 2], ['aa', 18, 6, 2], ['zrk', 18, 8, 2], ['arrow', 5, 11, 3]]
+  };
+  function demoStep(dt) {
+    S.spawnT -= dt;
+    if (S.spawnT <= 0 && S.enemies.length < 16) {
+      const r = Math.random();
+      spawn(r < .42 ? 'scout' : r < .72 ? 'grunt' : r < .86 ? 'tank' : r < .94 ? 'priest' : 'heli');
+      S.spawnT = .6 + Math.random() * .7;
+    }
+    update(dt);
+  }
+  function demoBundle(id) {
+    if (Demo.b[id]) return Demo.b[id];
+    const old = grab();
+    loadMap(LEVELS[id]);
+    terrain = document.createElement('canvas'); terrain.width = W; terrain.height = H; buildTerrain();
+    const st = { lives: 1e9, gold: 0, gBias: .5, autoT: 1e9, flasks: 0, res: new Set(['drill', 'scope']), wave: 0, running: false, queue: [], spawnT: 0, spawnGap: .8,
+      enemies: [], towers: [], shots: [], fx: [], occ: new Set(), sel: null, build: null, aiming: false, hover: null, mouse: null, paused: false, menu: false, speed: 1, over: null, hpMul: .9, spdMul: 1.1, started: false };
+    DEMO_TOWERS[id].forEach(([type, c, r, lvl]) => {
+      const sz = sizeOf(type);
+      st.towers.push({ c, r, x: (c + sz / 2) * T, y: (r + sz / 2) * T, type, lvl, cd: Math.random(), angle: -Math.PI / 2, spent: 0, aim: null, zi: 1 });
+    });
+    const b = { LV, MAX_WAVE, centers, pathCells, anomCells, anomList, terrain, S: st, ctx: Demo.ctx };
+    put(old);
+    Demo.b[id] = b;
+    // прогрев: к первому кадру на карте уже идёт бой
+    inDemo = true; put(b);
+    for (let i = 0; i < 140; i++) demoStep(.05);
+    put(old); inDemo = false;
+    return b;
+  }
+  function demoFrame(dt) {
+    const b = demoBundle(Demo.id), keep = grab();
+    inDemo = true; put(b);
+    if (!Demo.reduce) demoStep(dt);
+    draw();
+    put(keep); inDemo = false;
+  }
+  function setScene(id) {
+    if (id === Demo.id && !Demo.timer) return;
+    clearTimeout(Demo.timer);
+    if (id === Demo.id) { Demo.timer = 0; Demo.cv.style.opacity = 1; return; }
+    Demo.cv.style.opacity = 0;
+    Demo.timer = setTimeout(() => { Demo.id = id; Demo.cv.style.opacity = 1; Demo.timer = 0; }, 230);
+  }
+
+  /* ---------- Запуск ---------- */
+  buildTerrain();
+  buildShelf();
+  buildTree();
+  reset();
+  Store.init();
+  loadProgress();
+  openHome('main');
+  let last = performance.now();
+  function updTimer() {
+    if (S.running || S.over || !autoOn) return;
+    const sec = Math.max(0, Math.ceil(S.autoT)), k = S.wave + ':' + sec;
+    if (k === tKey) return;
+    tKey = k;
+    $('start').textContent = 'Запустить волну ' + Math.min(S.wave + 1, MAX_WAVE) + ' (авто через ' + sec + ' с)';
+  }
+  $('auto').addEventListener('click', () => {
+    autoOn = !autoOn;
+    $('auto').textContent = 'Авто: ' + (autoOn ? 'вкл' : 'выкл');
+    $('auto').setAttribute('aria-pressed', String(autoOn));
+    if (S) S.autoT = AUTO_SEC;
+    refreshButtons();
+  });
+  function frame(now) {
+    const dt = Math.min(.05, (now - last) / 1000);
+    last = now;
+    if (homeOpen) { demoFrame(dt); Sfx.heli(false); requestAnimationFrame(frame); return; }
+    if (!S.paused && !S.menu && !S.over && !homeOpen) for (let i = 0; i < S.speed; i++) update(dt);
+    if (autoOn && S.started && !S.running && !S.over && !S.paused && !S.menu && !homeOpen) {
+      S.autoT -= dt;
+      if (S.autoT <= 0) startWave();
+    }
+    updTimer();
+    draw();
+    Sfx.heli(!S.paused && !S.menu && !S.over && S.enemies.some(e => e.air && !e.dead));
+    refreshHud();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+
+</body>
+</html>
